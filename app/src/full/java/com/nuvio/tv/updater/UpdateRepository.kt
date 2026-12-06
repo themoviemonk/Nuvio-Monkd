@@ -30,6 +30,9 @@ class UpdateRepository @Inject constructor(
         return runCatching {
             val owner = BuildConfig.GITHUB_OWNER
             val repo = BuildConfig.GITHUB_REPO
+            if (!BuildConfig.FEATURE_IN_APP_UPDATES_ENABLED || owner.isBlank() || repo.isBlank()) {
+                throw NoEligibleUpdateException(channel)
+            }
 
             val releases = when (channel) {
                 UpdateChannel.STABLE -> {

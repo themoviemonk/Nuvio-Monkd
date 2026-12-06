@@ -65,31 +65,34 @@ class UpdateViewModel @Inject constructor(
     private var updateCheckJob: Job? = null
 
     init {
-        viewModelScope.launch {
-            val enabled = updatePreferences.updateBannerEnabled.first()
-            val channel = updatePreferences.getOrInitializeUpdateChannel()
-            val autoInstallEnabled = updatePreferences.autoInstallEnabled.first()
-            val autoInstallNoticeEnabled = updatePreferences.autoInstallNoticeEnabled.first()
-            val optimizeDuringInstall = updatePreferences.optimizeDuringInstall.first()
-            _uiState.update {
-                it.copy(
-                    updateBannerEnabled = enabled,
-                    updateChannel = channel,
-                    autoInstallEnabled = autoInstallEnabled,
-                    autoInstallNoticeEnabled = autoInstallNoticeEnabled,
-                    optimizeDuringInstall = optimizeDuringInstall
-                )
-            }
-            downloadStore.clearIfInstalled()
-            consumeAutoInstalledUpdate()
-            syncBackgroundJobs()
-            if (enabled && !BuildConfig.IS_DEBUG_BUILD) {
-                checkForUpdates(force = false, showNoUpdateFeedback = false)
+        if (BuildConfig.FEATURE_IN_APP_UPDATES_ENABLED) {
+            viewModelScope.launch {
+                val enabled = updatePreferences.updateBannerEnabled.first()
+                val channel = updatePreferences.getOrInitializeUpdateChannel()
+                val autoInstallEnabled = updatePreferences.autoInstallEnabled.first()
+                val autoInstallNoticeEnabled = updatePreferences.autoInstallNoticeEnabled.first()
+                val optimizeDuringInstall = updatePreferences.optimizeDuringInstall.first()
+                _uiState.update {
+                    it.copy(
+                        updateBannerEnabled = enabled,
+                        updateChannel = channel,
+                        autoInstallEnabled = autoInstallEnabled,
+                        autoInstallNoticeEnabled = autoInstallNoticeEnabled,
+                        optimizeDuringInstall = optimizeDuringInstall
+                    )
+                }
+                downloadStore.clearIfInstalled()
+                consumeAutoInstalledUpdate()
+                syncBackgroundJobs()
+                if (enabled && !BuildConfig.IS_DEBUG_BUILD) {
+                    checkForUpdates(force = false, showNoUpdateFeedback = false)
+                }
             }
         }
     }
 
     fun checkForUpdates(force: Boolean, showNoUpdateFeedback: Boolean) {
+        if (!BuildConfig.FEATURE_IN_APP_UPDATES_ENABLED) return
         if (!force && !_uiState.value.updateBannerEnabled) return
 
         updateCheckJob?.cancel()

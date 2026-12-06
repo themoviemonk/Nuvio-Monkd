@@ -24,17 +24,17 @@ data class NuvioExtendedColors(
 )
 
 val LocalNuvioColors = staticCompositionLocalOf {
-    NuvioColorScheme(ThemeColors.Ocean)
+    NuvioColorScheme(ThemeColors.White, amoledMode = true)
 }
 
 val LocalNuvioExtendedColors = staticCompositionLocalOf {
     NuvioExtendedColors(
         backgroundElevated = Color(0xFF1A1A1A),
-        backgroundCard = Color(0xFF242424),
+        backgroundCard = Color(0xFF1A1A1A),
         textSecondary = Color(0xFFB3B3B3),
         textTertiary = Color(0xFF808080),
-        focusRing = ThemeColors.Ocean.focusRing,
-        focusBackground = ThemeColors.Ocean.focusBackground,
+        focusRing = ThemeColors.White.focusRing,
+        focusBackground = ThemeColors.White.focusBackground,
         rating = Color(0xFFFFD700)
     )
 }
@@ -48,7 +48,7 @@ val LocalThemePalette = staticCompositionLocalOf { ThemeColors.White }
 val LocalSettingsUiStyle = staticCompositionLocalOf { SettingsUiStyle.CLASSIC }
 
 val LocalNuvioFocusRingStyle = staticCompositionLocalOf {
-    createFocusRingStyle(ThemeColors.Ocean)
+    createFocusRingStyle(ThemeColors.White)
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -56,7 +56,7 @@ val LocalNuvioFocusRingStyle = staticCompositionLocalOf {
 fun NuvioTheme(
     appTheme: AppTheme = AppTheme.WHITE,
     appFont: AppFont = AppFont.INTER,
-    amoledMode: Boolean = false,
+    amoledMode: Boolean = true,
     amoledSurfacesMode: Boolean = false,
     settingsUiStyle: SettingsUiStyle = SettingsUiStyle.CLASSIC,
     customThemeColors: CustomThemeColors = CustomThemeColors.Default,

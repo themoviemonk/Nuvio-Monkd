@@ -1,0 +1,400 @@
+package com.nuvio.tv.subscription
+
+import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.Log
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+@Singleton
+class SubscriptionManager @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val okHttpClient: OkHttpClient
+) {
+    companion object {
+        private const val TAG = "SubscriptionManager"
+        private const val PREFS_NAME = "themoviemonk_subscription"
+
+        private const val KEY_ACCESS_CODE = "access_code"
+        private const val KEY_LAST_PLAN = "last_plan"
+        private const val KEY_LAST_EXPIRY_EPOCH_DAY = "last_expiry_epoch_day"
+        private const val KEY_LAST_NETWORK_EPOCH_DAY = "last_network_epoch_day"
+        private const val KEY_LAST_VERIFIED_ACTIVE = "last_verified_active"
+        private const val KEY_LAST_VERIFIED_ELAPSED_MS = "last_verified_elapsed_ms"
+        private const val KEY_LAST_VERIFIED_WALL_MS = "last_verified_wall_ms"
+        private const val KEY_LAST_BOOT_COUNT = "last_boot_count"
+
+        private const val OFFLINE_GRACE_MS = 24L * 60L * 60L * 1000L // 24 hours
+        private const val PERIODIC_CHECK_INTERVAL_MS = 4L * 60L * 60L * 1000L // 4 hours
+
+        const val SHEET_CSV_URL =
+            "https://docs.google.com/spreadsheets/d/e/2PACX-1vQ7a-xOIXOFhA0pcofcVBkzpcFvMxgehWVGNtrtVRHeD6Fl0fnwXCdvN0n98T8_VIJ-uGcwya7ZTOl8/pub?gid=0&single=true&output=csv"
+    }
+
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val _state = MutableStateFlow<SubscriptionState>(SubscriptionState.Checking)
+    val state: StateFlow<SubscriptionState> = _state.asStateFlow()
+
+    private var periodicJob: Job? = null
+    private var started = false
+
+    fun start() {
+        if (started) {
+            recheckIfSaved()
+            return
+        }
+        started = true
+        scope.launch {
+            verifySavedCode(showCheckingState = true)
+            startPeriodicChecks()
+        }
+    }
+
+    private fun startPeriodicChecks() {
+        periodicJob?.cancel()
+        periodicJob = scope.launch {
+            while (isActive) {
+                delay(PERIODIC_CHECK_INTERVAL_MS)
+                val savedCode = prefs.getString(KEY_ACCESS_CODE, null)?.trim()
+                if (!savedCode.isNullOrEmpty()) {
+                    verifySavedCode(showCheckingState = false)
+                }
+            }
+        }
+    }
+
+    fun recheckIfSaved() {
+        scope.launch {
+            val savedCode = prefs.getString(KEY_ACCESS_CODE, null)?.trim()
+            if (!savedCode.isNullOrEmpty()) {
+                verifySavedCode(showCheckingState = _state.value !is SubscriptionState.Active)
+            }
+        }
+    }
+
+    fun recheckNow() {
+        scope.launch {
+            val savedCode = prefs.getString(KEY_ACCESS_CODE, null)?.trim()
+            if (savedCode.isNullOrEmpty()) {
+                _state.value = SubscriptionState.NeedsActivation()
+                return@launch
+            }
+            val current = _state.value
+            if (current is SubscriptionState.Locked) {
+                _state.value = current.copy(isChecking = true)
+            } else {
+                _state.value = SubscriptionState.Checking
+            }
+            verifySavedCode(showCheckingState = false)
+        }
+    }
+
+    fun openNewCodeEntry() {
+        _state.value = SubscriptionState.NeedsActivation()
+    }
+
+    fun submitAccessCode(rawCode: String) {
+        val trimmed = rawCode.trim()
+        if (trimmed.isEmpty()) {
+            _state.value = SubscriptionState.NeedsActivation(
+                isSubmitting = false,
+                errorMessage = "Please enter your Access Code."
+            )
+            return
+        }
+
+        scope.launch {
+            _state.value = SubscriptionState.NeedsActivation(isSubmitting = true, errorMessage = null)
+            val fetchResult = fetchCsvWithNetworkDate()
+            if (fetchResult == null) {
+                _state.value = SubscriptionState.NeedsActivation(
+                    isSubmitting = false,
+                    errorMessage = "Could not connect to server. Check your internet connection and try again."
+                )
+                return@launch
+            }
+
+            val (csvBody, networkDate, networkWallMs) = fetchResult
+            val record = SubscriptionCsvParser.findRecordByCode(csvBody, trimmed)
+            if (record == null) {
+                _state.value = SubscriptionState.NeedsActivation(
+                    isSubmitting = false,
+                    errorMessage = "Access Code not found. Please check your code and try again."
+                )
+                return@launch
+            }
+
+            if (!record.status.equals("ACTIVE", ignoreCase = true)) {
+                saveVerificationState(
+                    code = record.code,
+                    plan = record.plan,
+                    expiryDate = record.expiryDate,
+                    networkDate = networkDate,
+                    networkWallMs = networkWallMs,
+                    isActive = false
+                )
+                _state.value = SubscriptionState.Locked(
+                    code = record.code,
+                    reason = "Account status: ${record.status.ifEmpty { "INACTIVE" }}"
+                )
+                return@launch
+            }
+
+            val daysRemaining = ChronoUnit.DAYS.between(networkDate, record.expiryDate)
+            if (daysRemaining < 0L) {
+                saveVerificationState(
+                    code = record.code,
+                    plan = record.plan,
+                    expiryDate = record.expiryDate,
+                    networkDate = networkDate,
+                    networkWallMs = networkWallMs,
+                    isActive = false
+                )
+                _state.value = SubscriptionState.Locked(
+                    code = record.code,
+                    reason = "Expired on ${record.expiryDate}"
+                )
+                return@launch
+            }
+
+            saveVerificationState(
+                code = record.code,
+                plan = record.plan,
+                expiryDate = record.expiryDate,
+                networkDate = networkDate,
+                networkWallMs = networkWallMs,
+                isActive = true
+            )
+            _state.value = SubscriptionState.Active(
+                code = record.code,
+                plan = record.plan,
+                expiryDate = record.expiryDate,
+                daysRemaining = daysRemaining,
+                isOfflineGrace = false
+            )
+        }
+    }
+
+    private suspend fun verifySavedCode(showCheckingState: Boolean) {
+        val savedCode = prefs.getString(KEY_ACCESS_CODE, null)?.trim()
+        if (savedCode.isNullOrEmpty()) {
+            _state.value = SubscriptionState.NeedsActivation()
+            return
+        }
+
+        if (showCheckingState) {
+            _state.value = SubscriptionState.Checking
+        }
+
+        val fetchResult = fetchCsvWithNetworkDate()
+        if (fetchResult == null) {
+            val graceState = evaluateOfflineGrace(savedCode)
+            _state.value = graceState
+            return
+        }
+
+        val (csvBody, networkDate, networkWallMs) = fetchResult
+        val record = SubscriptionCsvParser.findRecordByCode(csvBody, savedCode)
+        if (record == null) {
+            markLockedInPrefs()
+            _state.value = SubscriptionState.Locked(
+                code = savedCode,
+                reason = "Access Code removed or disconnected."
+            )
+            return
+        }
+
+        val isActiveStatus = record.status.equals("ACTIVE", ignoreCase = true)
+        val daysRemaining = ChronoUnit.DAYS.between(networkDate, record.expiryDate)
+
+        if (!isActiveStatus || daysRemaining < 0L) {
+            saveVerificationState(
+                code = record.code,
+                plan = record.plan,
+                expiryDate = record.expiryDate,
+                networkDate = networkDate,
+                networkWallMs = networkWallMs,
+                isActive = false
+            )
+            val reason = if (!isActiveStatus) {
+                "Account status: ${record.status.ifEmpty { "DISCONNECTED" }}"
+            } else {
+                "Subscription expired on ${record.expiryDate}"
+            }
+            _state.value = SubscriptionState.Locked(
+                code = record.code,
+                reason = reason
+            )
+            return
+        }
+
+        saveVerificationState(
+            code = record.code,
+            plan = record.plan,
+            expiryDate = record.expiryDate,
+            networkDate = networkDate,
+            networkWallMs = networkWallMs,
+            isActive = true
+        )
+        _state.value = SubscriptionState.Active(
+            code = record.code,
+            plan = record.plan,
+            expiryDate = record.expiryDate,
+            daysRemaining = daysRemaining,
+            isOfflineGrace = false
+        )
+    }
+
+    private fun evaluateOfflineGrace(savedCode: String): SubscriptionState {
+        val wasActive = prefs.getBoolean(KEY_LAST_VERIFIED_ACTIVE, false)
+        if (!wasActive) {
+            return SubscriptionState.Locked(
+                code = savedCode,
+                reason = "Unable to verify subscription. Connect to the internet and try again."
+            )
+        }
+
+        val savedPlan = prefs.getString(KEY_LAST_PLAN, "TheMovieMonk") ?: "TheMovieMonk"
+        val expiryEpochDay = prefs.getLong(KEY_LAST_EXPIRY_EPOCH_DAY, -1L)
+        val lastNetEpochDay = prefs.getLong(KEY_LAST_NETWORK_EPOCH_DAY, -1L)
+        val lastElapsedMs = prefs.getLong(KEY_LAST_VERIFIED_ELAPSED_MS, -1L)
+        val lastWallMs = prefs.getLong(KEY_LAST_VERIFIED_WALL_MS, -1L)
+        val savedBootCount = prefs.getInt(KEY_LAST_BOOT_COUNT, -1)
+
+        if (expiryEpochDay < 0L || lastNetEpochDay < 0L) {
+            return SubscriptionState.Locked(
+                code = savedCode,
+                reason = "Unable to verify subscription offline."
+            )
+        }
+
+        val currentBootCount = currentBootCount()
+        val elapsedWithinGrace = if (savedBootCount >= 0 && currentBootCount == savedBootCount && lastElapsedMs >= 0L) {
+            val delta = SystemClock.elapsedRealtime() - lastElapsedMs
+            delta in 0L..OFFLINE_GRACE_MS
+        } else if (lastWallMs > 0L) {
+            val delta = System.currentTimeMillis() - lastWallMs
+            delta in 0L..OFFLINE_GRACE_MS
+        } else {
+            false
+        }
+
+        if (!elapsedWithinGrace) {
+            return SubscriptionState.Locked(
+                code = savedCode,
+                reason = "Offline grace period (24h) ended. Connect to the internet and check again."
+            )
+        }
+
+        val expiryDate = LocalDate.ofEpochDay(expiryEpochDay)
+        val lastNetworkDate = LocalDate.ofEpochDay(lastNetEpochDay)
+        val daysRemaining = ChronoUnit.DAYS.between(lastNetworkDate, expiryDate)
+        if (daysRemaining < 0L) {
+            return SubscriptionState.Locked(
+                code = savedCode,
+                reason = "Subscription expired on $expiryDate"
+            )
+        }
+
+        return SubscriptionState.Active(
+            code = savedCode,
+            plan = savedPlan,
+            expiryDate = expiryDate,
+            daysRemaining = daysRemaining,
+            isOfflineGrace = true
+        )
+    }
+
+    private fun saveVerificationState(
+        code: String,
+        plan: String,
+        expiryDate: LocalDate,
+        networkDate: LocalDate,
+        networkWallMs: Long,
+        isActive: Boolean
+    ) {
+        prefs.edit()
+            .putString(KEY_ACCESS_CODE, code)
+            .putString(KEY_LAST_PLAN, plan)
+            .putLong(KEY_LAST_EXPIRY_EPOCH_DAY, expiryDate.toEpochDay())
+            .putLong(KEY_LAST_NETWORK_EPOCH_DAY, networkDate.toEpochDay())
+            .putBoolean(KEY_LAST_VERIFIED_ACTIVE, isActive)
+            .putLong(KEY_LAST_VERIFIED_ELAPSED_MS, SystemClock.elapsedRealtime())
+            .putLong(KEY_LAST_VERIFIED_WALL_MS, networkWallMs)
+            .putInt(KEY_LAST_BOOT_COUNT, currentBootCount())
+            .apply()
+    }
+
+    private fun markLockedInPrefs() {
+        prefs.edit()
+            .putBoolean(KEY_LAST_VERIFIED_ACTIVE, false)
+            .apply()
+    }
+
+    private fun currentBootCount(): Int {
+        return try {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+        } catch (_: Exception) {
+            -1
+        }
+    }
+
+    private data class CsvFetchResult(
+        val body: String,
+        val networkDate: LocalDate,
+        val networkWallMs: Long
+    )
+
+    private suspend fun fetchCsvWithNetworkDate(): CsvFetchResult? = withContext(Dispatchers.IO) {
+        try {
+            val request = Request.Builder()
+                .url(SHEET_CSV_URL)
+                .cacheControl(CacheControl.FORCE_NETWORK)
+                .header("Cache-Control", "no-cache, no-store, must-revalidate")
+                .header("Pragma", "no-cache")
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "CSV fetch failed with HTTP ${response.code}")
+                    return@withContext null
+                }
+                val dateHeader = response.header("Date")
+                val parsedDate = SubscriptionCsvParser.parseHttpDateToUtcLocalDate(dateHeader)
+                if (parsedDate == null) {
+                    Log.w(TAG, "Missing or unparseable HTTP Date header: $dateHeader")
+                    return@withContext null
+                }
+                val body = response.body?.string() ?: return@withContext null
+                CsvFetchResult(
+                    body = body,
+                    networkDate = parsedDate.first,
+                    networkWallMs = parsedDate.second
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "CSV fetch error: ${e.message}")
+            null
+        }
+    }
+}

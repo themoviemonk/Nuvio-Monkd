@@ -467,6 +467,16 @@ fun HomeScreen(
                 )
             }
         }
+
+        val subscriptionState = com.nuvio.tv.subscription.LocalSubscriptionState.current
+        if (!showStartupLoader) {
+            com.nuvio.tv.subscription.SubscriptionStatusBadge(
+                state = subscriptionState,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 20.dp, end = 32.dp)
+            )
+        }
     }
 
     val selectedPoster = posterOptionsTarget

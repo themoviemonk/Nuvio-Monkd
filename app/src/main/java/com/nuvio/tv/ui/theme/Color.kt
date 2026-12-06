@@ -120,8 +120,8 @@ class NuvioColorScheme(
     val PlayerOverlay = palette.playerOverlay
     val Divider = NuvioPrimitives.neutral750
 
-    val Primary = NuvioPrimitives.neutral500
-    val PrimaryVariant = NuvioPrimitives.neutral650
+    val Primary = Color(0xFFF24E1E)
+    val PrimaryVariant = Color(0xFFD93F12)
     val OnPrimary = NuvioPrimitives.white
     val Secondary = palette.secondary
     val SecondaryVariant = palette.secondaryVariant
@@ -280,8 +280,8 @@ object NuvioColors {
         @ReadOnlyComposable
         get() = NuvioTheme.colors.SurfaceVariant
 
-    val Primary = NuvioPrimitives.neutral500
-    val PrimaryVariant = NuvioPrimitives.neutral650
+    val Primary = Color(0xFFF24E1E)
+    val PrimaryVariant = Color(0xFFD93F12)
     val OnPrimary = NuvioPrimitives.white
     val TextPrimary = NuvioPrimitives.white
     val TextSecondary = NuvioPrimitives.neutral400

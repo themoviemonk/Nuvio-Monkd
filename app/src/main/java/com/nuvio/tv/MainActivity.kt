@@ -403,6 +403,9 @@ open class MainActivity : ComponentActivity() {
     @Inject
     lateinit var partyRepository: PartyRepository
 
+    @Inject
+    lateinit var subscriptionManager: com.nuvio.tv.subscription.SubscriptionManager
+
     private val pendingDeepLinkUrl = MutableStateFlow<String?>(null)
     private val pendingLaunchIntent = MutableStateFlow<Intent?>(null)
 
@@ -441,6 +444,7 @@ open class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        subscriptionManager.start()
         // Live TV fork: a fresh open of the app (not a rebuild of the same screen), so "Start in
         // Full Screen" runs again even if Android kept the app running in the background.
         if (savedInstanceState == null) com.nuvio.tv.livetv.ui.LiveTvAppOpens.count++
@@ -515,6 +519,7 @@ open class MainActivity : ComponentActivity() {
             }
             val hasSeenAuthQrOnFirstLaunch by hasSeenAuthQrFlow.collectAsState(initial = null)
             val authState by authManager.authState.collectAsState()
+            val subscriptionState by subscriptionManager.state.collectAsState()
             val context = LocalContext.current
 
             LaunchedEffect(authSessionNoticeDataStore, context) {
@@ -820,7 +825,8 @@ open class MainActivity : ComponentActivity() {
                     com.nuvio.tv.core.player.LocalBackgroundTrailerController provides backgroundTrailerController,
                     LocalSplashBackground provides splashBackground,
                     LocalStartupLoadingState provides startupLoadingState,
-                    LocalStartupSplashEnabled provides startupSplashEnabled
+                    LocalStartupSplashEnabled provides startupSplashEnabled,
+                    com.nuvio.tv.subscription.LocalSubscriptionState provides subscriptionState
                 ) {
                 val transparentPlayerBackdrop = PlayerWindowBackdrop.isTransparentRequested
                 Surface(
@@ -838,6 +844,25 @@ open class MainActivity : ComponentActivity() {
                     // Wrap everything in a Box. This prevents any black flash between
                     // profile selection and the home content
                     Box(modifier = Modifier.fillMaxSize()) {
+
+                    when (val subState = subscriptionState) {
+                        is com.nuvio.tv.subscription.SubscriptionState.Checking -> {
+                            com.nuvio.tv.subscription.SubscriptionCheckingScreen()
+                        }
+                        is com.nuvio.tv.subscription.SubscriptionState.NeedsActivation -> {
+                            com.nuvio.tv.subscription.SubscriptionActivationScreen(
+                                state = subState,
+                                onSubmitCode = { code -> subscriptionManager.submitAccessCode(code) }
+                            )
+                        }
+                        is com.nuvio.tv.subscription.SubscriptionState.Locked -> {
+                            com.nuvio.tv.subscription.SubscriptionLockedScreen(
+                                state = subState,
+                                onCheckAgain = { subscriptionManager.recheckNow() },
+                                onEnterNewCode = { subscriptionManager.openNewCodeEntry() }
+                            )
+                        }
+                        is com.nuvio.tv.subscription.SubscriptionState.Active -> {
 
                     var startupDestination = StartupDestination.Loading
                     val surfaceContentReady = hasSeenAuthQrOnFirstLaunch != null &&
@@ -1519,6 +1544,8 @@ open class MainActivity : ComponentActivity() {
                             modifier = Modifier.graphicsLayer { alpha = splashAlpha }
                         )
                     }
+                        }
+                    }
                     }
                 }
                 }
@@ -1544,6 +1571,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        subscriptionManager.recheckIfSaved()
         ambientIdleController.dismiss()
         if (::jankStats.isInitialized) jankStats.isTrackingEnabled = true
         memberAccessRepository.refreshIfStale()

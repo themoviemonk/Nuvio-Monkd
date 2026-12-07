@@ -38,20 +38,23 @@ class MDBListSettingsDataStore @Inject constructor(
 
     val settings: Flow<MDBListSettings> = profileManager.activeProfileId.flatMapLatest { pid ->
         factory.get(pid, FEATURE).data.map { prefs ->
+            val builtInKey = com.nuvio.tv.BuildConfig.MDBLIST_CLIENT_ID.trim()
+            val effectiveKey = prefs[apiKeyKey]?.trim()?.takeIf { it.isNotEmpty() } ?: builtInKey
+            val hasKey = effectiveKey.isNotEmpty()
             MDBListSettings(
-                enabled = prefs[enabledKey] ?: false,
-                apiKey = prefs[apiKeyKey] ?: "",
-                showTrakt = prefs[showTraktKey] ?: true,
+                enabled = prefs[enabledKey] ?: hasKey,
+                apiKey = effectiveKey,
+                showTrakt = prefs[showTraktKey] ?: false,
                 showImdb = prefs[showImdbKey] ?: true,
-                showTmdb = prefs[showTmdbKey] ?: true,
-                showLetterboxd = prefs[showLetterboxdKey] ?: true,
+                showTmdb = prefs[showTmdbKey] ?: false,
+                showLetterboxd = prefs[showLetterboxdKey] ?: false,
                 showTomatoes = prefs[showTomatoesKey] ?: true,
-                showAudience = prefs[showAudienceKey] ?: true,
+                showAudience = prefs[showAudienceKey] ?: false,
                 showMetacritic = prefs[showMetacriticKey] ?: true,
-                showMal = prefs[showMalKey] ?: true,
-                showOnHero = prefs[showOnHeroKey] ?: false,
+                showMal = prefs[showMalKey] ?: false,
+                showOnHero = prefs[showOnHeroKey] ?: hasKey,
                 ratingOrder = prefs[ratingOrderKey]?.split(",")?.filter { it.isNotBlank() }
-                    ?: MDBListSettings.DEFAULT_RATING_ORDER
+                    ?: listOf("imdb", "tomatoes", "metacritic", "audience", "tmdb", "trakt", "letterboxd", "mal")
             )
         }
     }

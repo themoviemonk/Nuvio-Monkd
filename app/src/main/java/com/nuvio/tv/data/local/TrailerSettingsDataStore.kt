@@ -39,8 +39,8 @@ class TrailerSettingsDataStore @Inject constructor(
         factory.get(pid, FEATURE).data.map { prefs ->
             TrailerSettings(
                 enabled = prefs[enabledKey] ?: true,
-                delaySeconds = prefs[delaySecondsKey] ?: 7,
-                playInBackground = prefs[playInBackgroundKey] ?: false,
+                delaySeconds = prefs[delaySecondsKey] ?: 3,
+                playInBackground = prefs[playInBackgroundKey] ?: true,
                 pauseOnScroll = prefs[pauseOnScrollKey] ?: true,
                 allow4k = prefs[allow4kKey] ?: default4kTrailers,
                 subtitlesEnabled = prefs[subtitlesEnabledKey] ?: false
@@ -75,8 +75,8 @@ class TrailerSettingsDataStore @Inject constructor(
 
 data class TrailerSettings(
     val enabled: Boolean = true,
-    val delaySeconds: Int = 7,
-    val playInBackground: Boolean = false,
+    val delaySeconds: Int = 3,
+    val playInBackground: Boolean = true,
     val pauseOnScroll: Boolean = true,
     val allow4k: Boolean = true,
     val subtitlesEnabled: Boolean = false

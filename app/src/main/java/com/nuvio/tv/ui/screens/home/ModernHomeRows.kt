@@ -1519,6 +1519,19 @@ private fun ModernCarouselCard(
                     )
                 }
 
+                if (!useLandscapeOverlayTreatment && !isBackdropExpanded) {
+                    val cardRatings = item.heroPreview.mdbListRatings ?: item.metaPreview?.mdbListRatings
+                    if (cardRatings != null) {
+                        com.nuvio.tv.ui.components.PosterCardRatingsOverlay(
+                            ratings = cardRatings,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .zIndex(1.5f)
+                        )
+                    }
+                }
+
                 if (isWatched) {
                     WatchedMarker(
                         modifier = Modifier

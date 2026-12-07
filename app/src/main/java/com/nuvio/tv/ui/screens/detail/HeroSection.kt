@@ -261,6 +261,14 @@ fun HeroContentSection(
                 exit = fadeOut(tween(NuvioMotion.tokens.durations.overlay))
             ) {
                 Column {
+                    if (mdbListRatings?.isEmpty() == false) {
+                        MDBListRatingsRow(
+                            ratings = mdbListRatings,
+                            order = mdbListRatingOrder,
+                            iconSize = 18.dp
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
                         verticalAlignment = Alignment.CenterVertically
@@ -375,11 +383,6 @@ fun HeroContentSection(
                             modifier = Modifier.fillMaxWidth(0.6f)
                         )
                         Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
-                    }
-
-                    if (mdbListRatings?.isEmpty() == false) {
-                        MDBListRatingsRow(ratings = mdbListRatings, order = mdbListRatingOrder)
-                        Spacer(modifier = Modifier.height(14.dp))
                     }
 
                     meta.description?.let { description ->

@@ -503,6 +503,7 @@ open class MainActivity : ComponentActivity() {
 
         setContent {
             var hasSelectedProfileThisSession by rememberSaveable { mutableStateOf(false) }
+            var showBrandIntro by rememberSaveable { mutableStateOf(true) }
             var startupSession by remember { mutableIntStateOf(0) }
             // Triggered immediately on profile click (before system confirms selection).
             var splashTriggered by remember { mutableStateOf(false) }
@@ -1546,6 +1547,11 @@ open class MainActivity : ComponentActivity() {
                     }
                         }
                     }
+                    if (showBrandIntro) {
+                        com.nuvio.tv.ui.components.TheMovieMonkIntroSplash(
+                            onFinished = { showBrandIntro = false }
+                        )
+                    }
                     }
                 }
                 }
@@ -2006,6 +2012,21 @@ private fun LegacySidebarScaffold(
                                         .height(42.dp)
                                 )
                             }
+                        }
+                    } else if (!sidebarCollapsed) {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.app_logo_mark),
+                                contentDescription = stringResource(R.string.app_name),
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
                         }
                     }
 
@@ -2937,6 +2958,14 @@ private fun CollapsedSidebarPill(
                     .padding(start = 5.dp, end = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Image(
+                    painter = painterResource(id = R.drawable.app_logo_mark),
+                    contentDescription = stringResource(R.string.app_name),
+                    modifier = Modifier
+                        .padding(start = 4.dp, end = 4.dp)
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                )
                 Box(
                     modifier = Modifier
                         .size(NuvioTheme.sizes.sidebar.leadingVisual),

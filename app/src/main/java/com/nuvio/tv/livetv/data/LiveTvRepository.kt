@@ -3451,9 +3451,39 @@ class LiveTvRepository @Inject constructor(
         require(pl.xtreamBase().isNotBlank()) { "No server set" }
         require(pl.xtreamUsername.isNotBlank() && pl.xtreamPassword.isNotBlank()) { "Username and password are required" }
         val api = pl.xtreamApiUrl()
+        val candidateUas = if (pl.userAgent.isNotBlank()) {
+            listOf(pl.userAgent)
+        } else {
+            listOfNotNull(
+                pl.fallbackUserAgent.takeIf { it.isNotBlank() },
+                DEFAULT_UA,
+                "IPTVSmartersPlayer",
+                "TiviMate/4.7.0 (Linux; Android 11)",
+                PLAYER_UA
+            ).distinct()
+        }
+        var activeUa = candidateUas.first()
         val apiResult = runCatching {
-            // 1. Account
-            val info = JSONObject(getText(api, pl.userAgent))
+            // 1. Account (auto-retry with standard IPTV player User-Agents if panel blocks default UA with HTTP 512/403/884)
+            var infoText: String? = null
+            var lastUaError: Throwable? = null
+            for (ua in candidateUas) {
+                try {
+                    infoText = getText(api, ua)
+                    activeUa = ua
+                    break
+                } catch (e: Throwable) {
+                    lastUaError = e
+                    val msg = e.message.orEmpty()
+                    val isUaBlock = msg.startsWith("HTTP 512") || msg.startsWith("HTTP 403") || msg.startsWith("HTTP 884")
+                    if (!isUaBlock || pl.userAgent.isNotBlank()) throw e
+                    LIVE_REPORT.add("Xtream \"${pl.name}\": $msg with \"$ua\"; retrying next user agent")
+                }
+            }
+            if (pl.userAgent.isBlank() && activeUa != DEFAULT_UA && activeUa != pl.fallbackUserAgent) {
+                prefs.updatePlaylists { list -> list.map { if (it.id == pl.id) it.copy(fallbackUserAgent = activeUa) else it } }
+            }
+            val info = JSONObject(infoText ?: throw (lastUaError ?: IllegalStateException("Empty response")))
             // Which stream formats this account may use (some panels turn off .ts and only
             // allow .m3u8; asking for .ts then fails on every channel with "bad http status").
             allowedFormats = info.optJSONObject("user_info")?.optJSONArray("allowed_output_formats")?.let { arr ->
@@ -3489,7 +3519,7 @@ class LiveTvRepository @Inject constructor(
             val categories = LinkedHashMap<String, String>()
             val categoryOrder = ArrayList<String>()
             runCatching {
-                val arr = org.json.JSONArray(getText("$api&action=get_live_categories", pl.userAgent))
+                val arr = org.json.JSONArray(getText("$api&action=get_live_categories", activeUa))
                 for (i in 0 until arr.length()) {
                     val c = arr.optJSONObject(i) ?: continue
                     categories[c.optString("category_id")] = c.optString("category_name")
@@ -3501,13 +3531,13 @@ class LiveTvRepository @Inject constructor(
             }
 
             // 3. Live streams, streamed straight into an M3U file
-            writeXtreamPlaylist(pl, "$api&action=get_live_streams", categories, target)
+            writeXtreamPlaylist(pl, "$api&action=get_live_streams", categories, target, activeUa)
         }
         val error = apiResult.exceptionOrNull() ?: return@withContext
         if (error is XtreamLoginError) throw error
         Log.w(TAG, "Xtream API failed for ${pl.name}, trying get.php: ${error.message}")
         // Fallback: the classic one-shot playlist. If that fails too, report the API error.
-        runCatching { download(pl.resolvedUrl(), target, pl.userAgent) }
+        runCatching { download(pl.resolvedUrl(), target, activeUa) }
             .onFailure { throw IllegalStateException(error.message ?: it.message) }
     }
 
@@ -3523,7 +3553,13 @@ class LiveTvRepository @Inject constructor(
         else -> if (allowedFormats.isNotEmpty() && "ts" !in allowedFormats && "m3u8" in allowedFormats) "m3u8" else "ts"
     }
 
-    private fun writeXtreamPlaylist(pl: PlaylistSource, url: String, categories: Map<String, String>, target: File) {
+    private fun writeXtreamPlaylist(
+        pl: PlaylistSource,
+        url: String,
+        categories: Map<String, String>,
+        target: File,
+        userAgent: String = pl.userAgent
+    ) {
         val ext = xtreamExtension(pl)
         target.parentFile?.mkdirs()
         val tmp = File(target.parentFile, target.name + ".tmp")
@@ -3536,7 +3572,7 @@ class LiveTvRepository @Inject constructor(
         // list in the order the provider lists them. Channels without a known category go last.
         val categoryOrder = HashMap<String, Int>().also { m -> categories.keys.forEachIndexed { i, id -> m[id] = i } }
         val byCategory = java.util.TreeMap<Int, StringBuilder>()
-        val request = Request.Builder().url(url).header("User-Agent", pl.userAgent.ifBlank { DEFAULT_UA }).build()
+        val request = Request.Builder().url(url).header("User-Agent", userAgent.ifBlank { DEFAULT_UA }).build()
         http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error(httpError(response.code))
             val body = response.body ?: error("Empty response")
@@ -3904,6 +3940,7 @@ class LiveTvRepository @Inject constructor(
         // limit, expired, or blocked for the moment.
         456, 458, 461 -> "HTTP $code: the provider refused this login for now (too many connections, expired, or blocked). Close other apps using it and try again later."
         502, 503, 504, 520, 521, 522, 523, 524 -> "HTTP $code: the provider's server didn't respond, try again later"
+        512 -> "HTTP 512: the provider blocked this user agent or connection (try setting a custom User-Agent like IPTVSmartersPlayer or TiviMate)"
         884 -> "HTTP 884: the provider blocked this app (try setting a user agent)"
         else -> "HTTP $code"
     }

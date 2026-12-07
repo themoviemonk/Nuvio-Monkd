@@ -124,3 +124,100 @@ fun StartupSplashScreen(
         }
     }
 }
+
+/**
+ * Full-screen TheMovieMonk cinematic startup intro with dramatic "da-dummm" audio chime.
+ */
+@Composable
+fun TheMovieMonkIntroSplash(
+    onFinished: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val logoAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
+    val logoScale = remember { androidx.compose.animation.core.Animatable(0.82f) }
+    val glowAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
+    val screenAlpha = remember { androidx.compose.animation.core.Animatable(1f) }
+
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val player = runCatching {
+            android.media.MediaPlayer.create(context, R.raw.startup_chime)?.apply {
+                setVolume(1f, 1f)
+                setOnCompletionListener { mp -> runCatching { mp.release() } }
+                start()
+            }
+        }.getOrNull()
+        onDispose {
+            runCatching {
+                if (player?.isPlaying == true) player.stop()
+                player?.release()
+            }
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        // Sync logo reveal + orange glow with the two-hit "da-dummm" chime
+        logoAlpha.animateTo(
+            targetValue = 1f,
+            animationSpec = androidx.compose.animation.core.tween(durationMillis = 450)
+        )
+        glowAlpha.animateTo(
+            targetValue = 0.42f,
+            animationSpec = androidx.compose.animation.core.tween(durationMillis = 550)
+        )
+        logoScale.animateTo(
+            targetValue = 1.05f,
+            animationSpec = androidx.compose.animation.core.tween(
+                durationMillis = 1200,
+                easing = androidx.compose.animation.core.FastOutSlowInEasing
+            )
+        )
+        kotlinx.coroutines.delay(250L)
+        screenAlpha.animateTo(
+            targetValue = 0f,
+            animationSpec = androidx.compose.animation.core.tween(durationMillis = 380)
+        )
+        onFinished()
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = screenAlpha.value }
+            .background(Color.Black),
+        contentAlignment = Alignment.Center
+    ) {
+        // Dramatic radial bright-orange (#F24E1E) cinematic glow behind the logo
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFF24E1E).copy(alpha = glowAlpha.value),
+                            Color(0xFFF24E1E).copy(alpha = glowAlpha.value * 0.25f),
+                            Color.Transparent
+                        ),
+                        radius = 650f
+                    )
+                )
+        )
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.graphicsLayer {
+                alpha = logoAlpha.value
+                scaleX = logoScale.value
+                scaleY = logoScale.value
+            }
+        ) {
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(id = R.drawable.livetv_wordmark_iptv),
+                contentDescription = com.nuvio.tv.livetv.branding.LiveTvBranding.APP_NAME,
+                modifier = Modifier.height(104.dp),
+                contentScale = ContentScale.Fit
+            )
+        }
+    }
+}

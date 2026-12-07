@@ -1345,7 +1345,7 @@ open class MainActivity : ComponentActivity() {
                             pages.ON_DEMAND -> if (onDemandInSidebar) DrawerItem(route = Screen.OnDemand.route, label = "On Demand", icon = Icons.Default.VideoLibrary) else null
                             // YouTube fork: OneTube and Music are ordinary menu pages now, so
                             // Menu & Features can switch them off and move them like the rest.
-                            pages.YOUTUBE -> if (id !in hiddenPages) DrawerItem(route = Screen.YouTube.route, label = "OneTube", icon = Icons.Default.PlayCircle, sectionStart = true) else null
+                            pages.YOUTUBE -> if (id !in hiddenPages) DrawerItem(route = Screen.YouTube.route, label = "MonkTube", icon = Icons.Default.PlayCircle, sectionStart = true) else null
                             pages.MUSIC -> if (id !in hiddenPages) DrawerItem(route = Screen.Music.route, label = strNavMusic, icon = Icons.Default.LibraryMusic) else null
                             else -> null
                         }

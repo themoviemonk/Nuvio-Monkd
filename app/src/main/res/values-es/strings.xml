@@ -3465,7 +3465,7 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="playback_buttons_dialog_title">"Botones del jugador"</string>
     <string name="playback_buttons_dialog_sub">"Elija los botones para mostrar. El juego siempre permanece visible."</string>
     <string name="playback_engine_vlc">"VLC (experimental)"</string>
-    <string name="playback_engine_vlc_desc">"libVLC para películas, series y transmisiones complementarias. OneTube y Live TV utilizan sus propios reproductores."</string>
+    <string name="playback_engine_vlc_desc">"libVLC para películas, series y transmisiones complementarias. MonkTube y Live TV utilizan sus propios reproductores."</string>
     <string name="sub_outline_width">"Ancho del contorno"</string>
     <string name="layout_cw_episode_count">"Mostrar episodios restantes"</string>
     <string name="layout_cw_episode_count_sub">"Muestra cuántos episodios quedan en las tarjetas Continuar viendo."</string>

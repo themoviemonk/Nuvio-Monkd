@@ -173,15 +173,15 @@ fun PosterCardRatingsOverlay(
                 brush = Brush.verticalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        Color.Black.copy(alpha = 0.84f)
+                        Color.Black.copy(alpha = 0.86f)
                     )
                 )
             )
-            .padding(horizontal = 6.dp, vertical = 5.dp),
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             items.forEach { (provider, score) ->
@@ -199,7 +199,7 @@ private fun CompactPosterRatingBadge(
 ) {
     val context = LocalContext.current
     Row(
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         when (provider) {
@@ -207,7 +207,7 @@ private fun CompactPosterRatingBadge(
                 Image(
                     painter = painterResource(id = R.drawable.mdblist_metacritic),
                     contentDescription = null,
-                    modifier = Modifier.size(11.dp)
+                    modifier = Modifier.size(9.dp)
                 )
             }
             "imdb" -> {
@@ -217,7 +217,7 @@ private fun CompactPosterRatingBadge(
                 AsyncImage(
                     model = model,
                     contentDescription = null,
-                    modifier = Modifier.size(width = 16.dp, height = 10.dp),
+                    modifier = Modifier.size(width = 13.dp, height = 8.dp),
                     contentScale = ContentScale.Fit
                 )
             }
@@ -233,7 +233,7 @@ private fun CompactPosterRatingBadge(
                 AsyncImage(
                     model = model,
                     contentDescription = null,
-                    modifier = Modifier.size(11.dp),
+                    modifier = Modifier.size(9.dp),
                     contentScale = ContentScale.Fit
                 )
             }
@@ -241,8 +241,9 @@ private fun CompactPosterRatingBadge(
         Text(
             text = formatMDBListRating(provider, rating),
             color = Color.White,
-            fontSize = 10.sp,
+            fontSize = 8.5.sp,
             fontWeight = FontWeight.Bold,
+            softWrap = false,
             maxLines = 1
         )
     }

@@ -3571,7 +3571,7 @@
     <string name="playback_buttons_dialog_title">"Oyuncu Düğmeleri"</string>
     <string name="playback_buttons_dialog_sub">"Gösterilecek düğmeleri seçin. Oyun her zaman görünür kalır."</string>
     <string name="playback_engine_vlc">"VLC (Deneysel)"</string>
-    <string name="playback_engine_vlc_desc">"Filmler, diziler ve eklenti akışları için libVLC. OneTube ve Live TV kendi oynatıcılarını kullanır."</string>
+    <string name="playback_engine_vlc_desc">"Filmler, diziler ve eklenti akışları için libVLC. MonkTube ve Live TV kendi oynatıcılarını kullanır."</string>
     <string name="layout_cw_episode_count">"Kalan bölümleri göster"</string>
     <string name="layout_cw_episode_count_sub">"İzlemeye Devam Kartlarında kaç bölüm kaldığını gösterin."</string>
     <string name="action_select_all">"Tümünü seç"</string>

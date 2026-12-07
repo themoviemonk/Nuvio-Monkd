@@ -150,8 +150,8 @@ fun SideMenuSettingsContent(initialFocusRequester: FocusRequester? = null) {
             s.recordingsInSidebar
         ) { update { it.copy(recordingsInSidebar = !it.recordingsInSidebar) } }
         SideMenuPages.YOUTUBE -> PageRow(
-            "OneTube",
-            "The OneTube YouTube section: Home, subscriptions, search, playlists and playback",
+            "MonkTube",
+            "The MonkTube YouTube section: Home, subscriptions, search, playlists and playback",
             id !in hidden
         ) { setHidden(id, id !in hidden) }
         SideMenuPages.MUSIC -> PageRow(
@@ -164,7 +164,7 @@ fun SideMenuSettingsContent(initialFocusRequester: FocusRequester? = null) {
 
     val startChoices = buildList {
         add("HOME" to "Home")
-        if (SideMenuPages.YOUTUBE !in hidden) add("YOUTUBE" to "OneTube")
+        if (SideMenuPages.YOUTUBE !in hidden) add("YOUTUBE" to "MonkTube")
         if (SideMenuPages.MUSIC !in hidden) add("MUSIC" to musicLabel)
         if (s.showInSidebar) add("LIVE_TV" to "Live TV")
         if (sportsSettings.showInSidebar) add("SPORTS" to "Sports")

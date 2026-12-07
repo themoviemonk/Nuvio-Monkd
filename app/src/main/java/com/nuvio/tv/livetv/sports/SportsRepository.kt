@@ -513,7 +513,7 @@ class SportsRepository @Inject constructor(
                 title = video.title,
                 contentType = "youtube",
                 contentId = com.nuvio.tv.youtube.YouTubeProgress.ID_PREFIX + youtubeId,
-                addonName = "OneTube",
+                addonName = "MonkTube",
                 poster = "https://i.ytimg.com/vi/$youtubeId/hqdefault.jpg",
                 videoId = youtubeId,
                 startFromBeginning = false,

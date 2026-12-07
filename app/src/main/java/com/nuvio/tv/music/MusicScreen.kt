@@ -122,6 +122,16 @@ fun MusicScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showNowPlaying by remember { mutableStateOf(false) }
+    val openNowPlayingNonce by MusicPlayer.openNowPlayingNonce.collectAsState()
+    var lastHandledNowPlayingNonce by remember { mutableStateOf(openNowPlayingNonce) }
+    LaunchedEffect(openNowPlayingNonce) {
+        if (openNowPlayingNonce > lastHandledNowPlayingNonce) {
+            lastHandledNowPlayingNonce = openNowPlayingNonce
+            if (MusicPlayer.state.value.song != null) {
+                showNowPlaying = true
+            }
+        }
+    }
     var musicVideo by remember { mutableStateOf<MusicVideoRequest?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showDownloads by remember { mutableStateOf(false) }
@@ -819,12 +829,6 @@ private fun MusicTopNavigation(
                     )
                     MusicSettingsButton(onClick = onOpenSettings)
                 }
-                if (playback.song != null) {
-                    NowPlayingChip(
-                        playback = playback,
-                        onClick = onOpenNowPlaying
-                    )
-                }
             }
         }
     }
@@ -939,7 +943,7 @@ private fun MusicBrand(modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.width(9.dp))
         Text(
-            text = "Nuvio One Music",
+            text = "ZenMusic",
             color = MusicPalette.text,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,

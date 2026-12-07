@@ -95,7 +95,7 @@ private fun youtubePlayerRoute(v: com.nuvio.tv.youtube.YtPlayable): String =
         contentType = "youtube",
         contentName = v.title,
         poster = v.poster,
-        addonName = "OneTube",
+        addonName = "MonkTube",
         youtubeLive = v.isLive
     )
 
@@ -459,7 +459,7 @@ private fun PlaybackNavHost(
                             contentName = progress.name,
                             poster = progress.poster,
                             videoId = videoId,
-                            addonName = "OneTube",
+                            addonName = "MonkTube",
                             returnToHomeOnBack = true,
                             startFromBeginning = startFromBeginning
                         )

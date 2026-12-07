@@ -207,7 +207,7 @@ fun BoxScope.YouTubePlayerPanel(
                 PanelMode.HOME -> Text(stringResource(R.string.onetube_chapters_recommendations), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 PanelMode.MAIN -> {
                     Text(
-                        info?.title ?: "OneTube",
+                        info?.title ?: "MonkTube",
                         color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                         maxLines = 2, overflow = TextOverflow.Ellipsis
                     )

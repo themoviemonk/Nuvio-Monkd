@@ -3441,7 +3441,7 @@
     <string name="playback_buttons_dialog_title">"Spelerknoppen"</string>
     <string name="playback_buttons_dialog_sub">"Kies de knoppen die u wilt weergeven. Spelen blijft altijd zichtbaar."</string>
     <string name="playback_engine_vlc">"VLC (experimenteel)"</string>
-    <string name="playback_engine_vlc_desc">"libVLC voor films, series en add-on-streams. OneTube en Live TV gebruiken hun eigen spelers."</string>
+    <string name="playback_engine_vlc_desc">"libVLC voor films, series en add-on-streams. MonkTube en Live TV gebruiken hun eigen spelers."</string>
     <string name="sub_outline_width">"Omtrekbreedte"</string>
     <string name="layout_cw_episode_count">"Laat afleveringen zien"</string>
     <string name="layout_cw_episode_count_sub">"Laat zien hoeveel afleveringen er nog over zijn op 'Doorgaan met kijken'-kaarten."</string>

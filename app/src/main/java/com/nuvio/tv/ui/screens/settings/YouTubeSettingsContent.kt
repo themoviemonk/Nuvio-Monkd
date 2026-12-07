@@ -88,8 +88,8 @@ internal fun YouTubeSettingsContent(
         verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
     ) {
         SettingsDetailHeader(
-            title = "OneTube",
-            subtitle = "Sign in to see your subscriptions and watch history in the OneTube section"
+            title = "MonkTube",
+            subtitle = "Sign in to see your subscriptions and watch history in the MonkTube section"
         )
 
         SettingsGroupCard(title = stringResource(R.string.onetube_settings_account)) {
@@ -118,7 +118,7 @@ internal fun YouTubeSettingsContent(
                 state.signedIn -> {
                     SettingsActionRow(
                         title = "Signed in",
-                        subtitle = state.accountName ?: "Your OneTube account is connected",
+                        subtitle = state.accountName ?: "Your MonkTube account is connected",
                         onClick = {},
                         enabled = false
                     )
@@ -145,7 +145,7 @@ internal fun YouTubeSettingsContent(
         SettingsGroupCard(title = stringResource(R.string.onetube_settings_header)) {
             SettingsToggleRow(
                 title = "Clock",
-                subtitle = "Show the time in the OneTube header",
+                subtitle = "Show the time in the MonkTube header",
                 checked = clockOn,
                 onToggle = {
                     clockOn = !clockOn
@@ -166,7 +166,7 @@ internal fun YouTubeSettingsContent(
         SettingsGroupCard(title = stringResource(R.string.onetube_settings_playback)) {
             SettingsToggleRow(
                 title = "Thumbnail previews with sound",
-                subtitle = "Play a preview when you pause on a OneTube video",
+                subtitle = "Play a preview when you pause on a MonkTube video",
                 checked = videoPreviews,
                 onToggle = {
                     videoPreviews = !videoPreviews
@@ -175,7 +175,7 @@ internal fun YouTubeSettingsContent(
             )
             SettingsToggleRow(
                 title = "Automatically select subtitles",
-                subtitle = "Start OneTube videos with your preferred subtitles when available",
+                subtitle = "Start MonkTube videos with your preferred subtitles when available",
                 checked = autoSubtitles,
                 onToggle = {
                     autoSubtitles = !autoSubtitles
@@ -190,7 +190,7 @@ internal fun YouTubeSettingsContent(
             )
             SettingsActionRow(
                 title = "Posters per row",
-                subtitle = "How many videos fit across OneTube rows and grids",
+                subtitle = "How many videos fit across MonkTube rows and grids",
                 value = "$posterColumns",
                 onClick = {
                     posterColumns = if (posterColumns >= 5) 3 else posterColumns + 1
@@ -273,7 +273,7 @@ internal fun YouTubeSettingsContent(
             )
             SettingsActionRow(
                 title = "Volume offset",
-                subtitle = "Makes OneTube quieter or louder than the other sections. Negative is quieter.",
+                subtitle = "Makes MonkTube quieter or louder than the other sections. Negative is quieter.",
                 value = YouTubeSettings.volumeOffsetLabel(volumeOffset),
                 onClick = {
                     val choices = YouTubeSettings.volumeOffsetChoices
@@ -309,7 +309,7 @@ internal fun YouTubeSettingsContent(
 
         SettingsGroupCard(
             title = stringResource(R.string.onetube_settings_feeds),
-            subtitle = "Leave things out of the OneTube page. History always shows everything you've watched."
+            subtitle = "Leave things out of the MonkTube page. History always shows everything you've watched."
         ) {
             SettingsToggleRow(
                 title = "Hide Shorts",
@@ -342,7 +342,7 @@ internal fun YouTubeSettingsContent(
 
         SettingsGroupCard(
             title = "Hidden words and channels",
-            subtitle = "Videos with these words in the title or channel name, and these channels, stay off the OneTube page"
+            subtitle = "Videos with these words in the title or channel name, and these channels, stay off the MonkTube page"
         ) {
             // The keyboard only opens once you choose to type, not when you scroll past the field.
             if (!addingWord) {
@@ -410,7 +410,7 @@ internal fun YouTubeSettingsContent(
             }
             if (hiddenWords.isEmpty() && hiddenChannels.isEmpty()) {
                 Text(
-                    text = "Nothing hidden yet. Hide a channel from the OneTube panel in the player.",
+                    text = "Nothing hidden yet. Hide a channel from the MonkTube panel in the player.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = NuvioTheme.colors.TextSecondary,
                     modifier = Modifier.padding(vertical = NuvioTheme.spacing.sm)
@@ -420,7 +420,7 @@ internal fun YouTubeSettingsContent(
 
         SettingsGroupCard(
             title = stringResource(R.string.onetube_settings_tabs),
-            subtitle = "Choose which tabs show along the top of the OneTube page"
+            subtitle = "Choose which tabs show along the top of the MonkTube page"
         ) {
             SettingsToggleRow(
                 title = "Open on the last tab used",

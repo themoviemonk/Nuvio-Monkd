@@ -3146,7 +3146,7 @@
     <string name="playback_buttons_dialog_title">"Кнопки проигрывателя"</string>
     <string name="playback_buttons_dialog_sub">"Выберите кнопки для отображения. Игра всегда остается видимой."</string>
     <string name="playback_engine_vlc">"VLC (экспериментальный)"</string>
-    <string name="playback_engine_vlc_desc">"libVLC для фильмов, сериалов и дополнительных потоков. OneTube и Live TV используют собственные проигрыватели."</string>
+    <string name="playback_engine_vlc_desc">"libVLC для фильмов, сериалов и дополнительных потоков. MonkTube и Live TV используют собственные проигрыватели."</string>
     <string name="sub_outline_width">"Ширина контура"</string>
     <string name="layout_cw_episode_count">"Показать оставшиеся серии"</string>
     <string name="layout_cw_episode_count_sub">"Покажите, сколько серий осталось на карточках «Продолжить просмотр»."</string>

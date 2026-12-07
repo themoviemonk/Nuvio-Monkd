@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
@@ -78,6 +80,7 @@ private val SidebarLeadingVisualSize = NuvioComponents.tokens.sidebar.leadingVis
 private val SidebarContentGap = NuvioComponents.tokens.sidebar.contentGap
 private val SidebarProfileContentGap = NuvioComponents.tokens.sidebar.contentGap + NuvioTheme.spacing.xs
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 internal fun ModernSidebarBlurPanel(
     drawerItems: List<DrawerItem>,
@@ -189,14 +192,37 @@ internal fun ModernSidebarBlurPanel(
                 BrandWordmark(
                     contentDescription = stringResource(R.string.app_name),
                     modifier = Modifier
-                        .fillMaxWidth(0.72f)
-                        .height(36.dp),
+                        .fillMaxWidth(0.84f)
+                        .height(44.dp),
                     alpha = sidebarLabelAlpha
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
+        Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
+
+        val musicState by com.nuvio.tv.music.MusicPlayer.state.collectAsState()
+        val currentSong = musicState.song
+        if (currentSong != null) {
+            SidebarNowPlayingCard(
+                title = currentSong.title,
+                artist = currentSong.artist,
+                artworkUrl = currentSong.thumbnailUrl,
+                isPlaying = musicState.isPlaying,
+                focusEnabled = keepSidebarFocusDuringCollapse,
+                labelAlpha = sidebarLabelAlpha,
+                onClick = {
+                    com.nuvio.tv.music.MusicPlayer.requestOpenNowPlaying()
+                    onDrawerItemClick(com.nuvio.tv.ui.navigation.Screen.Music.route)
+                },
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .align(Alignment.CenterHorizontally)
+            )
+            Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
+        } else {
+            Spacer(modifier = Modifier.height(NuvioTheme.spacing.xs))
+        }
 
         // Live TV fork: every page in one menu. Slimmer items, a thin line between Nuvio's pages
         // and the Live TV pages, Settings kept at the bottom, and the list starts under the logo
@@ -522,6 +548,100 @@ private fun SidebarProfileItem(
                 textDirection = profileName.contentTextDirection()
             )
         )
+        }
+    }
+}
+
+@OptIn(androidx.tv.material3.ExperimentalTvMaterial3Api::class)
+@Composable
+private fun SidebarNowPlayingCard(
+    title: String,
+    artist: String,
+    artworkUrl: String?,
+    isPlaying: Boolean,
+    focusEnabled: Boolean,
+    labelAlpha: Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+    val monkOrange = Color(0xFFF24E1E)
+    val containerColor = if (isFocused) Color(0xFF2B140C) else Color(0xFF1A1A1A).copy(alpha = 0.92f)
+    val borderColor = if (isFocused) monkOrange else Color.White.copy(alpha = 0.14f)
+
+    Card(
+        onClick = onClick,
+        modifier = modifier
+            .graphicsLayer { alpha = labelAlpha }
+            .onFocusChanged { isFocused = it.hasFocus }
+            .focusProperties { canFocus = focusEnabled },
+        colors = CardDefaults.colors(
+            containerColor = containerColor,
+            focusedContainerColor = containerColor
+        ),
+        border = CardDefaults.border(
+            border = androidx.tv.material3.Border(
+                border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
+                shape = shape
+            ),
+            focusedBorder = androidx.tv.material3.Border(
+                border = androidx.compose.foundation.BorderStroke(2.dp, monkOrange),
+                shape = shape
+            )
+        ),
+        shape = CardDefaults.shape(shape = shape),
+        scale = CardDefaults.scale(focusedScale = 1.02f, pressedScale = 1f)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            coil3.compose.AsyncImage(
+                model = artworkUrl,
+                contentDescription = title,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF262626)),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = if (isPlaying) "NOW PLAYING" else "PAUSED",
+                    color = monkOrange,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Text(
+                    text = title,
+                    color = Color.White,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (artist.isNotBlank()) {
+                    Text(
+                        text = artist,
+                        color = Color(0xFFB3B3B3),
+                        fontSize = 10.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            com.nuvio.tv.music.MusicPlayingIndicator(
+                playing = isPlaying,
+                modifier = Modifier.width(14.dp)
+            )
         }
     }
 }

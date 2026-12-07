@@ -58,6 +58,13 @@ enum class QueueAddResult { ADDED, STARTED, ALREADY_QUEUED, INVALID }
 
 @UnstableApi
 object MusicPlayer {
+    private val _openNowPlayingNonce = MutableStateFlow(0)
+    val openNowPlayingNonce: StateFlow<Int> = _openNowPlayingNonce.asStateFlow()
+
+    fun requestOpenNowPlaying() {
+        _openNowPlayingNonce.update { it + 1 }
+    }
+
     data class State(
         val song: Song? = null,
         val queue: List<Song> = emptyList(),

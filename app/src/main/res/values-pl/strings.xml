@@ -3653,7 +3653,7 @@
     <string name="playback_buttons_dialog_title">"Przyciski gracza"</string>
     <string name="playback_buttons_dialog_sub">"Wybierz przyciski, które chcesz wyświetlić. Gra zawsze pozostaje widoczna."</string>
     <string name="playback_engine_vlc">"VLC (eksperymentalny)"</string>
-    <string name="playback_engine_vlc_desc">"libVLC dla filmów, seriali i strumieni dodatkowych. OneTube i Live TV korzystają z własnych odtwarzaczy."</string>
+    <string name="playback_engine_vlc_desc">"libVLC dla filmów, seriali i strumieni dodatkowych. MonkTube i Live TV korzystają z własnych odtwarzaczy."</string>
     <string name="layout_cw_episode_count">"Pokaż pozostałe odcinki"</string>
     <string name="layout_cw_episode_count_sub">"Pokaż liczbę pozostałych odcinków na kartach Kontynuuj oglądanie."</string>
     <string name="action_select_all">"Zaznacz wszystko"</string>

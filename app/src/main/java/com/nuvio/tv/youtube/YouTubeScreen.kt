@@ -357,7 +357,7 @@ fun YouTubeScreen(
                             modifier = Modifier.size(36.dp)
                         )
                         Text(
-                            state.subTitle ?: "OneTube",
+                            state.subTitle ?: "MonkTube",
                             color = Color.White,
                             fontSize = 26.sp,
                             fontWeight = FontWeight.ExtraBold,

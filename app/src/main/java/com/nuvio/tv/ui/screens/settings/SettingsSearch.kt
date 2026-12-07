@@ -227,21 +227,21 @@ private val trackingEntries = listOf(
 
 private val youTubeEntries = listOf(
     SettingsSearchResult(
-        "youtube:account", "OneTube Account", "OneTube · Sign-in and profiles",
-        SettingsCategory.YOUTUBE, keywords = "youtube onetube account login sign in"
+        "youtube:account", "MonkTube Account", "MonkTube · Sign-in and profiles",
+        SettingsCategory.YOUTUBE, keywords = "youtube monktube onetube account login sign in"
     ),
     SettingsSearchResult(
-        "youtube:playback", "OneTube Playback", "OneTube · Video quality and player",
-        SettingsCategory.YOUTUBE, keywords = "youtube onetube playback quality"
+        "youtube:playback", "MonkTube Playback", "MonkTube · Video quality and player",
+        SettingsCategory.YOUTUBE, keywords = "youtube monktube onetube playback quality"
     ),
     SettingsSearchResult(
-        "youtube:history", "OneTube History", "OneTube · Watch history and subscriptions",
-        SettingsCategory.YOUTUBE, keywords = "youtube onetube history subscriptions"
+        "youtube:history", "MonkTube History", "MonkTube · Watch history and subscriptions",
+        SettingsCategory.YOUTUBE, keywords = "youtube monktube onetube history subscriptions"
     ),
     SettingsSearchResult(
-        "youtube:continue-watching-home", "OneTube Continue Watching",
-        "OneTube · Videos you started, in a row on Home",
-        SettingsCategory.YOUTUBE, keywords = "youtube onetube continue watching home row resume"
+        "youtube:continue-watching-home", "MonkTube Continue Watching",
+        "MonkTube · Videos you started, in a row on Home",
+        SettingsCategory.YOUTUBE, keywords = "youtube monktube onetube continue watching home row resume"
     )
 )
 
@@ -316,7 +316,7 @@ private fun categoryKeywords(category: SettingsCategory): String = when (categor
     SettingsCategory.LIVE_TV -> "live tv playlists m3u xtream guide epg recordings"
     SettingsCategory.ON_DEMAND -> "on demand vod movies series"
     SettingsCategory.SPORTS -> "sports teams leagues games"
-    SettingsCategory.YOUTUBE -> "onetube youtube account playback history"
+    SettingsCategory.YOUTUBE -> "monktube onetube youtube account playback history"
     SettingsCategory.CALENDAR -> "calendar schedule"
     SettingsCategory.INTEGRATION -> "integration debrid tmdb mdblist anime skip"
     SettingsCategory.TRACKING -> "tracking trakt simkl mdblist scrobble"

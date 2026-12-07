@@ -3404,7 +3404,7 @@ private fun PlayerControlsOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ControlButton(
-                            Icons.Default.PlayCircle, contentDescription = "OneTube", onClick = onShowYouTubePanel,
+                            Icons.Default.PlayCircle, contentDescription = "MonkTube", onClick = onShowYouTubePanel,
                             focusRequester = youtubeActionsFocusRequester,
                             downFocusRequester = progressBarFocusRequester,
                             onFocused = onResetHideTimer

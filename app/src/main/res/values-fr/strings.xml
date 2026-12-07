@@ -3530,7 +3530,7 @@
     <string name="playback_buttons_dialog_title">"Boutons du joueur"</string>
     <string name="playback_buttons_dialog_sub">"Choisissez les boutons à afficher. Le jeu reste toujours visible."</string>
     <string name="playback_engine_vlc">"VLC (expérimental)"</string>
-    <string name="playback_engine_vlc_desc">"libVLC pour les films, séries et flux complémentaires. OneTube et Live TV utilisent leurs propres lecteurs."</string>
+    <string name="playback_engine_vlc_desc">"libVLC pour les films, séries et flux complémentaires. MonkTube et Live TV utilisent leurs propres lecteurs."</string>
     <string name="layout_cw_episode_count">"Afficher les épisodes restants"</string>
     <string name="layout_cw_episode_count_sub">"Indiquez combien d'épisodes il reste sur les cartes Continuer à regarder."</string>
     <string name="action_select_all">"Tout sélectionner"</string>

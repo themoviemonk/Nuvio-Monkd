@@ -3527,7 +3527,7 @@
     <string name="playback_buttons_dialog_title">"أزرار المشغل"</string>
     <string name="playback_buttons_dialog_sub">"اختر الأزرار التي تريد إظهارها. اللعب يبقى مرئيًا دائمًا."</string>
     <string name="playback_engine_vlc">"VLC (تجريبي)"</string>
-    <string name="playback_engine_vlc_desc">"libVLC للأفلام والمسلسلات والتدفقات الإضافية. يستخدم OneTube وLive TV مشغلاتهم الخاصة."</string>
+    <string name="playback_engine_vlc_desc">"libVLC للأفلام والمسلسلات والتدفقات الإضافية. يستخدم MonkTube وLive TV مشغلاتهم الخاصة."</string>
     <string name="sub_outline_width">"عرض المخطط التفصيلي"</string>
     <string name="layout_cw_episode_count">"عرض الحلقات المتبقية"</string>
     <string name="layout_cw_episode_count_sub">"أظهر عدد الحلقات المتبقية على بطاقات متابعة المشاهدة."</string>

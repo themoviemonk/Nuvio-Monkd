@@ -861,7 +861,7 @@
     <string name="playback_player_auto_desc">ExoPlayer for Movies &amp; TV Shows · MPV for Anime</string>
     <string name="playback_engine_exoplayer_desc">Best compatibility with current Nuvio features.</string>
     <string name="playback_engine_mvplayer_desc">Uses libmpv with Nuvio OSD controls. Experimental.</string>
-    <string name="playback_engine_vlc_desc">libVLC for movies, series and add-on streams. OneTube and Live TV use their own players.</string>
+    <string name="playback_engine_vlc_desc">libVLC for movies, series and add-on streams. MonkTube and Live TV use their own players.</string>
 
     <string name="video_section">Video</string>
     <string name="playback_true_black_letterbox">True black bars</string>
@@ -1914,10 +1914,10 @@
     <string name="debrid_missing_api_key">Add a Debrid API key in Settings.</string>
     <string name="debrid_not_cached">Not cached on this service.</string>
     <string name="debrid_resolution_failed">Could not resolve this Debrid stream.</string>
-    <string name="youtube_resolving_stream">Loading OneTube video</string>
-    <string name="youtube_resolution_failed">Could not load this OneTube video.</string>
+    <string name="youtube_resolving_stream">Loading MonkTube video</string>
+    <string name="youtube_resolution_failed">Could not load this MonkTube video.</string>
     <string name="stream_type_torrent">Torrent</string>
-    <string name="stream_type_youtube">OneTube</string>
+    <string name="stream_type_youtube">MonkTube</string>
     <string name="p2p_consent_title">P2P Streaming</string>
     <string name="p2p_consent_body">This stream uses peer-to-peer (P2P) technology. By enabling P2P, you acknowledge and agree that:\n\n\u2022 Your IP address will be visible to other peers in the network\n\u2022 You are solely responsible for the content you access\n\u2022 You confirm you have the legal right to stream this content in your jurisdiction\n\u2022 Nuvio does not host, distribute, or control any P2P content\n\u2022 Nuvio bears no liability for any legal consequences arising from your use of P2P streaming\n\nYou use this feature entirely at your own risk. P2P can be disabled anytime in Settings.</string>
     <string name="p2p_consent_enable">Enable P2P</string>
@@ -3596,7 +3596,7 @@
     <string name="iptv_settings_continue_watching_on_home">Continue watching on Home</string>
     <string name="iptv_settings_show_on_demand_titles_you_started">Show the On Demand titles you started in a row on Nuvio\'s Home screen.</string>
     <string name="on_demand_continue_unavailable">This title is no longer in your provider\'s On Demand catalog.</string>
-    <string name="youtube_continue_watching">Continue Watching - OneTube</string>
+    <string name="youtube_continue_watching">Continue Watching - MonkTube</string>
     <string name="youtube_continue_watching_video">YouTube video</string>
     <string name="youtube_continue_unavailable">Couldn\'t open this YouTube video right now.</string>
     <string name="youtube_settings_continue_watching_on_home">Continue watching on Home</string>

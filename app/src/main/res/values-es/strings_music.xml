@@ -56,7 +56,7 @@
     <string name="music_settings_download_quality">Calidad de descarga</string>
     <string name="music_settings_wifi_only">Solo Wi-Fi</string>
     <string name="music_settings_sleep_timer">Temporizador</string>
-    <string name="music_nav_label">Música</string>
+    <string name="music_nav_label">ZenMusic</string>
     <string name="music_p2_0_mb">0 MB</string>
     <string name="music_p2_add_songs_from_now_playing">Agregue canciones desde Now Playing → Lista de reproducción.</string>
     <string name="music_p2_add_to_playlist">Añadir a la lista</string>

@@ -871,11 +871,7 @@ open class MainActivity : ComponentActivity() {
 
                     if (!surfaceContentReady) {
                         // Still loading auth state; nothing to show yet.
-                    } else if (
-                        hasSeenAuthQrOnFirstLaunch == false &&
-                        authState !is AuthState.FullAccount &&
-                        !onboardingCompletedThisSession
-                    ) {
+                    } else if (false) {
                         startupDestination = StartupDestination.Setup
                         AuthQrSignInScreen(
                             onBackPress = { finish() },
@@ -2862,7 +2858,8 @@ private fun ModernSidebarScaffold(
             if (
                 !sidebarCollapsed &&
                 sidebarShowCollapsedPill &&
-                selectedDrawerRoute != Screen.Search.route
+                selectedDrawerRoute != Screen.Search.route &&
+                selectedDrawerRoute != Screen.Music.route
             ) {
                 CollapsedSidebarPill(
                     label = selectedDrawerItem.pillLabel ?: selectedDrawerItem.label,
@@ -2917,7 +2914,7 @@ private fun CollapsedSidebarPill(
     val borderBase = colors.Border
     val mediaColors = colors.media
     val pillBackgroundBrush = remember(blurEnabled) {
-        val alpha = if (blurEnabled) 0.65f else 0.96f
+        val alpha = if (blurEnabled) 0.28f else 0.42f
         Brush.verticalGradient(listOf(
             Color(0xFF1C1C1E).copy(alpha = alpha),
             Color(0xFF1C1C1E).copy(alpha = alpha)
@@ -2950,6 +2947,7 @@ private fun CollapsedSidebarPill(
                     }
                 )
                 .background(brush = pillBackgroundBrush, shape = pillShape)
+                .border(1.dp, Color.White.copy(alpha = 0.10f), pillShape)
         ) {
             Row(
                 modifier = Modifier

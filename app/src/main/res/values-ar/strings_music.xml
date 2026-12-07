@@ -56,7 +56,7 @@
     <string name="music_settings_download_quality">جودة التنزيل</string>
     <string name="music_settings_wifi_only">Wi-Fi فقط</string>
     <string name="music_settings_sleep_timer">مؤقت النوم</string>
-    <string name="music_nav_label">الموسيقى</string>
+    <string name="music_nav_label">ZenMusic</string>
     <string name="music_p2_0_mb">0 ميجابايت</string>
     <string name="music_p2_add_songs_from_now_playing">أضف الأغاني من "التشغيل الآن" → "قائمة التشغيل".</string>
     <string name="music_p2_add_to_playlist">إضافة إلى قائمة التشغيل</string>

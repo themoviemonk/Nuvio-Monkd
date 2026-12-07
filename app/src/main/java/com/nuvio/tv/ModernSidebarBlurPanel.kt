@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -199,11 +200,10 @@ internal fun ModernSidebarBlurPanel(
             }
         }
 
-        Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
-
         val musicState by com.nuvio.tv.music.MusicPlayer.state.collectAsState()
         val currentSong = musicState.song
         if (currentSong != null) {
+            Spacer(modifier = Modifier.height(26.dp))
             SidebarNowPlayingCard(
                 title = currentSong.title,
                 artist = currentSong.artist,
@@ -219,9 +219,9 @@ internal fun ModernSidebarBlurPanel(
                     .fillMaxWidth(0.92f)
                     .align(Alignment.CenterHorizontally)
             )
-            Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
+            Spacer(modifier = Modifier.height(10.dp))
         } else {
-            Spacer(modifier = Modifier.height(NuvioTheme.spacing.xs))
+            Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
         }
 
         // Live TV fork: every page in one menu. Slimmer items, a thin line between Nuvio's pages
@@ -596,43 +596,43 @@ private fun SidebarNowPlayingCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 9.dp),
+                .padding(horizontal = 9.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             coil3.compose.AsyncImage(
                 model = artworkUrl,
                 contentDescription = title,
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(7.dp))
                     .background(Color(0xFF262626)),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop
             )
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
                 Text(
                     text = if (isPlaying) "NOW PLAYING" else "PAUSED",
                     color = monkOrange,
-                    fontSize = 8.5.sp,
+                    fontSize = 7.5.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
                 )
                 Text(
                     text = title,
                     color = Color.White,
-                    fontSize = 12.5.sp,
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                 )
                 if (artist.isNotBlank()) {
                     Text(
                         text = artist,
                         color = Color(0xFFB3B3B3),
-                        fontSize = 10.5.sp,
+                        fontSize = 9.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -640,7 +640,7 @@ private fun SidebarNowPlayingCard(
             }
             com.nuvio.tv.music.MusicPlayingIndicator(
                 playing = isPlaying,
-                modifier = Modifier.width(14.dp)
+                modifier = Modifier.width(12.dp)
             )
         }
     }

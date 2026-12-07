@@ -361,8 +361,7 @@ fun MusicScreen(
             Modifier
                 .fillMaxSize()
                 .background(MusicPalette.background)
-                // Clear Nuvio's collapsed side menu, which overlays the page's left edge.
-                .padding(start = 64.dp)
+                .padding(start = 12.dp)
         ) {
             MusicTopNavigation(
                 selectedTab = state.tab,
@@ -828,6 +827,12 @@ private fun MusicTopNavigation(
                         onClick = onOpenAccount
                     )
                     MusicSettingsButton(onClick = onOpenSettings)
+                }
+                if (playback.song != null) {
+                    NowPlayingChip(
+                        playback = playback,
+                        onClick = onOpenNowPlaying
+                    )
                 }
             }
         }

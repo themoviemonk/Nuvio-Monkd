@@ -56,7 +56,7 @@
     <string name="music_settings_download_quality">İndirme kalitesi</string>
     <string name="music_settings_wifi_only">Yalnızca Wi-Fi</string>
     <string name="music_settings_sleep_timer">Uyku zamanlayıcısı</string>
-    <string name="music_nav_label">Müzik</string>
+    <string name="music_nav_label">ZenMusic</string>
     <string name="music_p2_0_mb">0 MB</string>
     <string name="music_p2_add_songs_from_now_playing">Şu An Çalınan → Çalma Listesi\'nden şarkı ekleyin.</string>
     <string name="music_p2_add_to_playlist">Çalma listesine ekle</string>

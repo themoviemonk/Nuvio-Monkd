@@ -56,7 +56,7 @@
     <string name="music_settings_download_quality">Качество загрузки</string>
     <string name="music_settings_wifi_only">Только Wi-Fi</string>
     <string name="music_settings_sleep_timer">Таймер сна</string>
-    <string name="music_nav_label">Музыка</string>
+    <string name="music_nav_label">ZenMusic</string>
     <string name="music_p2_0_mb">0 МБ</string>
     <string name="music_p2_add_songs_from_now_playing">Добавьте песни из раздела «Исполняется» → «Плейлист».</string>
     <string name="music_p2_add_to_playlist">Добавить в плейлист</string>

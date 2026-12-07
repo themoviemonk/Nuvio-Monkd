@@ -21,6 +21,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.nuvio.tv.ui.theme.brandWordmarkResource
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -153,10 +158,10 @@ fun TheMovieMonkIntroSplash(
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
         // Brief settle so cold-start Activity inflation doesn't stutter the first audio buffer
-        kotlinx.coroutines.delay(180L)
+        delay(180L)
 
         // Prepare & start audio off the main thread so the animation stays 60fps
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        withContext(Dispatchers.IO) {
             runCatching {
                 val afd = context.resources.openRawResourceFd(R.raw.startup_chime)
                 val mp = android.media.MediaPlayer().apply {
@@ -181,14 +186,14 @@ fun TheMovieMonkIntroSplash(
         }
 
         // Smooth GPU-only fade & scale reveal (zero layout recompositions)
-        kotlinx.coroutines.coroutineScope {
-            kotlinx.coroutines.launch {
+        coroutineScope {
+            launch {
                 logoAlpha.animateTo(
                     targetValue = 1f,
                     animationSpec = androidx.compose.animation.core.tween(durationMillis = 550)
                 )
             }
-            kotlinx.coroutines.launch {
+            launch {
                 logoScale.animateTo(
                     targetValue = 1.04f,
                     animationSpec = androidx.compose.animation.core.tween(
@@ -198,7 +203,7 @@ fun TheMovieMonkIntroSplash(
                 )
             }
         }
-        kotlinx.coroutines.delay(350L)
+        delay(350L)
         screenAlpha.animateTo(
             targetValue = 0f,
             animationSpec = androidx.compose.animation.core.tween(durationMillis = 360)

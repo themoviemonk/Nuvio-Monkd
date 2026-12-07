@@ -213,11 +213,17 @@ object MusicPlayer {
             }
 
         player = exoPlayer
-        session = MediaSession.Builder(app, exoPlayer)
-            .setCallback(mediaSessionCallback)
-            .build()
-        MusicEqualizer.attach(audioSessionId)
-        MusicEqualizer.apply(MusicSettings.equalizerPreset.value)
+        runCatching { session?.release() }
+        session = runCatching {
+            MediaSession.Builder(app, exoPlayer)
+                .setId("zenmusic_${System.currentTimeMillis()}")
+                .setCallback(mediaSessionCallback)
+                .build()
+        }.getOrNull()
+        runCatching {
+            MusicEqualizer.attach(audioSessionId)
+            MusicEqualizer.apply(MusicSettings.equalizerPreset.value)
+        }
         ensureTicker()
     }
 
@@ -711,23 +717,33 @@ object MusicPlayer {
                 prefetchNext()
                 return@launch
             }
-            val result = resolveTrackStream(song)
+            val result = runCatching { resolveTrackStream(song) }.getOrElse { Result.failure(it) }
             result.fold(
                 onSuccess = { stream ->
-                    currentHeaders = stream.headers
-                    appContext?.let { MusicPlaybackService.start(it) }
-                    p.setMediaItem(song.toMediaItem(stream.url, stream.mimeType))
-                    p.prepare()
-                    applyResumePosition(p, song)
-                    if (paused) p.playWhenReady = false else {
-                        p.play()
-                        startFadeIn()
-                        MusicLibrary.recordPlayed(song)
+                    try {
+                        currentHeaders = stream.headers
+                        appContext?.let { MusicPlaybackService.start(it) }
+                        p.setMediaItem(song.toMediaItem(stream.url, stream.mimeType))
+                        p.prepare()
+                        applyResumePosition(p, song)
+                        if (paused) p.playWhenReady = false else {
+                            p.play()
+                            startFadeIn()
+                            MusicLibrary.recordPlayed(song)
+                        }
+                        _state.update {
+                            it.copy(isBuffering = false, playbackSource = sourceLabel(song, stream))
+                        }
+                        prefetchNext()
+                    } catch (t: Throwable) {
+                        _state.update {
+                            it.copy(
+                                isBuffering = false,
+                                isPlaying = false,
+                                error = t.message ?: "This track couldn't be played."
+                            )
+                        }
                     }
-                    _state.update {
-                        it.copy(isBuffering = false, playbackSource = sourceLabel(song, stream))
-                    }
-                    prefetchNext()
                 },
                 onFailure = { error ->
                     _state.update {

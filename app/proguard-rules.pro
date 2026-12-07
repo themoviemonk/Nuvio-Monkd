@@ -182,6 +182,9 @@
 -keep class com.eclipsesource.v8.** { *; }
 -dontwarn com.eclipsesource.v8.**
 -keep class com.nuvio.tv.youtube.** { *; }
+-keep class com.nuvio.tv.music.** { *; }
+-keep class com.music.bitchord.** { *; }
+-keepclassmembers class com.music.bitchord.** { *; }
 -dontwarn org.chromium.net.**
 -dontwarn com.google.net.cronet.**
 -dontwarn com.jayway.jsonpath.**

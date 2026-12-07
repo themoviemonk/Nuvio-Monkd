@@ -66,22 +66,38 @@ class MusicPlaybackService : Service() {
         MusicPlayer.init(this)
         createChannel()
         // Satisfy the foreground start immediately; the notification is refined as tracks change.
-        startForeground(NOTIFICATION_ID, buildNotification())
+        safeStartForeground(buildNotification())
         notificationJob = scope.launch {
             MusicPlayer.state
                 .map { Triple(it.song?.videoId, it.isPlaying, it.error) }
                 .distinctUntilChanged()
                 .collect {
                     if (MusicPlayer.state.value.song == null) return@collect
-                    startForeground(NOTIFICATION_ID, buildNotification())
+                    safeStartForeground(buildNotification())
                 }
+        }
+    }
+
+    private fun safeStartForeground(notification: Notification) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        }.onFailure {
+            runCatching { startForeground(NOTIFICATION_ID, notification) }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // A repeated startForegroundService() still expects a startForeground() call, even when
         // the service is already running. Do it before anything else.
-        startForeground(NOTIFICATION_ID, buildNotification())
+        safeStartForeground(buildNotification())
         when (intent?.action) {
             ACTION_TOGGLE -> MusicPlayer.toggle()
             ACTION_NEXT -> MusicPlayer.next()
@@ -135,7 +151,7 @@ class MusicPlaybackService : Service() {
         val state = MusicPlayer.state.value
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_music_notification)
-            .setContentTitle(state.song?.title ?: "Nuvio Music")
+            .setContentTitle(state.song?.title ?: "ZenMusic")
             .setContentText(state.song?.artist ?: "Ready to play")
             .setContentIntent(openAppIntent())
             .setDeleteIntent(serviceIntent(ACTION_STOP, 4))

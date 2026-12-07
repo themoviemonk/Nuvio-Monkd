@@ -46,11 +46,11 @@ class ThemeDataStore @Inject constructor(
 
     val selectedFont: Flow<AppFont> = profileManager.activeProfileId.flatMapLatest { pid ->
         factory.get(pid, FEATURE).data.map { prefs ->
-            val fontName = prefs[fontKey] ?: AppFont.INTER.name
+            val fontName = prefs[fontKey] ?: AppFont.OPEN_SANS.name
             try {
                 AppFont.valueOf(fontName)
             } catch (e: IllegalArgumentException) {
-                AppFont.INTER
+                AppFont.OPEN_SANS
             }
         }
     }
@@ -63,7 +63,7 @@ class ThemeDataStore @Inject constructor(
 
     val amoledSurfacesMode: Flow<Boolean> = profileManager.activeProfileId.flatMapLatest { pid ->
         factory.get(pid, FEATURE).data.map { prefs ->
-            prefs[amoledSurfacesModeKey] ?: false
+            prefs[amoledSurfacesModeKey] ?: true
         }
     }
 

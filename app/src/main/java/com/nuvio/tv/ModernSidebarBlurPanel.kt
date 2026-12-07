@@ -4,7 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -624,9 +623,10 @@ private fun SidebarNowPlayingCard(
                     text = title,
                     color = Color.White,
                     fontSize = 10.5.sp,
+                    lineHeight = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (artist.isNotBlank()) {
                     Text(

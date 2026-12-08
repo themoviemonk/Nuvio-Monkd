@@ -9,6 +9,7 @@ data class SubscriptionRecord(
     val code: String,
     val startDateRaw: String,
     val plan: String,
+    val maxConnections: Int = 1,
     val durationRaw: String,
     val expiryDate: LocalDate,
     val status: String

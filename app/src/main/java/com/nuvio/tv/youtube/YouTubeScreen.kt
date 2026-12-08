@@ -339,11 +339,7 @@ fun YouTubeScreen(
         ) {
             Column {
                 Box(Modifier.fillMaxWidth().height(64.dp)) {
-                    // Clock on the far left, when it's on in Settings.
-                    if (YouTubeSettings.showClock(appContext)) {
-                        HeaderClock(Modifier.align(Alignment.CenterStart))
-                    }
-                    // The OneTube tile and page name sit dead centre, whatever is either side.
+                    // The MonkTube tile and page name sit dead centre, whatever is either side.
                     Row(
                         Modifier
                             .align(Alignment.Center)
@@ -365,12 +361,15 @@ fun YouTubeScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    // Search, settings and the account, together at the end.
+                    // Clock, search, settings and the account, together at the end (avoids top-left pill).
                     Row(
                         Modifier.align(Alignment.CenterEnd),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        if (!searchExpanded && YouTubeSettings.showClock(appContext)) {
+                            HeaderClock()
+                        }
                         if (!searchExpanded) {
                             IconChip(
                                 Icons.Default.Search,

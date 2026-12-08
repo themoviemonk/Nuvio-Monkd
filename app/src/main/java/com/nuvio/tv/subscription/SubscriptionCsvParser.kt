@@ -62,13 +62,14 @@ object SubscriptionCsvParser {
 
         if (lines.isEmpty()) return null
 
-        // Default column indices for: C-CODE, DATE, PLAN, DURATION, EXPIRY, STATUS
+        // Default column indices for: C-CODE, DATE, PLAN, MAX CONNECTION, DURATION, EXPIRY, STATUS
         var codeIdx = 0
         var dateIdx = 1
         var planIdx = 2
-        var durationIdx = 3
-        var expiryIdx = 4
-        var statusIdx = 5
+        var maxConnIdx = 3
+        var durationIdx = 4
+        var expiryIdx = 5
+        var statusIdx = 6
         var startRow = 0
 
         val firstCols = splitCsvLine(lines.first()).map { it.trim().uppercase(Locale.ENGLISH) }
@@ -80,6 +81,9 @@ object SubscriptionCsvParser {
             firstCols.indexOfFirst { it.contains("CODE") }.takeIf { it >= 0 }?.let { codeIdx = it }
             firstCols.indexOfFirst { it == "DATE" || it.contains("START") }.takeIf { it >= 0 }?.let { dateIdx = it }
             firstCols.indexOfFirst { it.contains("PLAN") }.takeIf { it >= 0 }?.let { planIdx = it }
+            maxConnIdx = firstCols.indexOfFirst {
+                it.contains("MAX") || it.contains("CONN") || it.contains("DEVICE") || it.contains("LIMIT")
+            }
             firstCols.indexOfFirst { it.contains("DURATION") }.takeIf { it >= 0 }?.let { durationIdx = it }
             firstCols.indexOfFirst { it.contains("EXPIRY") || it.contains("EXPIRE") }.takeIf { it >= 0 }?.let { expiryIdx = it }
             firstCols.indexOfFirst { it.contains("STATUS") }.takeIf { it >= 0 }?.let { statusIdx = it }
@@ -93,6 +97,11 @@ object SubscriptionCsvParser {
 
             val startDateRaw = cols.getOrNull(dateIdx)?.trim().orEmpty()
             val plan = cols.getOrNull(planIdx)?.trim().orEmpty().ifEmpty { "TheMovieMonk" }
+            val maxConnections = if (maxConnIdx >= 0) {
+                cols.getOrNull(maxConnIdx)?.trim()?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+            } else {
+                1
+            }
             val durationRaw = cols.getOrNull(durationIdx)?.trim().orEmpty()
             val expiryRaw = cols.getOrNull(expiryIdx)?.trim().orEmpty()
             val status = cols.getOrNull(statusIdx)?.trim().orEmpty()
@@ -102,6 +111,7 @@ object SubscriptionCsvParser {
                 code = rowCode,
                 startDateRaw = startDateRaw,
                 plan = plan,
+                maxConnections = maxConnections,
                 durationRaw = durationRaw,
                 expiryDate = expiryDate,
                 status = status

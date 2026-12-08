@@ -792,8 +792,7 @@ private fun SportsHub(
             videoSlot = videoSlot,
             header = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    LiveText(stringResource(R.string.iptv_sports_title), size = 26.sp, weight = FontWeight.Black)
-                    Spacer(Modifier.width(14.dp))
+                    Spacer(Modifier.width(56.dp))
                     filters(Modifier.weight(1f))
                 }
             },
@@ -841,8 +840,7 @@ private fun SportsHub(
                 videoSlot = videoSlot,
                 header = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        LiveText(stringResource(R.string.iptv_sports_title), size = 26.sp, weight = FontWeight.Black)
-                        Spacer(Modifier.width(14.dp))
+                        Spacer(Modifier.width(56.dp))
                         filters(Modifier.weight(1f))
                         FilterIcon("✎", stringResource(R.string.iptv_sports_follow_teams), selected = false, withLabel = true) { onPick() }
                     }
@@ -876,8 +874,7 @@ private fun SportsHub(
         // Stops above the hint line at the bottom, so no game sits behind it.
         Column(Modifier.fillMaxSize().padding(start = 56.dp, end = 28.dp, top = 20.dp, bottom = 26.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                LiveText(stringResource(R.string.iptv_sports_title), size = 26.sp, weight = FontWeight.Black)
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(56.dp))
                 filters(Modifier.weight(1f))
             }
             Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -897,8 +894,7 @@ private fun SportsHub(
     } else {
         Column(Modifier.fillMaxSize().padding(start = 56.dp, end = 36.dp, top = 20.dp, bottom = 26.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                LiveText(stringResource(R.string.iptv_sports_title), size = 26.sp, weight = FontWeight.Black)
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(56.dp))
                 filters(Modifier.weight(1f))
             }
             dayBar(Modifier.fillMaxWidth())

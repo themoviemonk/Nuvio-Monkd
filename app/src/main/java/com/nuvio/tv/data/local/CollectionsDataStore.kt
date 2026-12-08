@@ -1,6 +1,7 @@
 package com.nuvio.tv.data.local
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.google.gson.Gson
@@ -53,17 +54,113 @@ class CollectionsDataStore @Inject constructor(
 
     private val gson = Gson()
     private val collectionsKey = stringPreferencesKey("collections_json")
+    private val defaultStreamingSeededKey = booleanPreferencesKey("default_streaming_seeded")
     private fun string(resId: Int, vararg args: Any): String = appContext.getString(resId, *args)
+
+    private fun resolveCollections(prefs: androidx.datastore.preferences.core.Preferences): List<Collection> {
+        val raw = prefs[collectionsKey]
+        val parsed = parseCollections(raw)
+        if (parsed.isNotEmpty() || prefs[defaultStreamingSeededKey] == true) {
+            return parsed
+        }
+        return defaultStreamingCollections()
+    }
+
+    private fun defaultStreamingCollections(): List<Collection> {
+        fun serviceFolder(
+            id: String,
+            name: String,
+            providerId: String,
+            assetFile: String,
+            watchRegion: String = "US",
+            minVotesMovie: Int = 200,
+            minVotesTv: Int = 150
+        ): CollectionFolder = CollectionFolder(
+            id = id,
+            title = name,
+            coverImageUrl = "file:///android_asset/streaming_tiles/$assetFile",
+            tileShape = PosterShape.LANDSCAPE,
+            hideTitle = true,
+            sources = listOf(
+                TmdbCollectionSource(
+                    sourceType = TmdbCollectionSourceType.DISCOVER,
+                    title = "$name Movies",
+                    mediaType = TmdbCollectionMediaType.MOVIE,
+                    sortBy = TmdbCollectionSort.POPULAR_DESC.value,
+                    filters = TmdbCollectionFilters(
+                        watchRegion = watchRegion,
+                        withWatchProviders = providerId
+                    )
+                ),
+                TmdbCollectionSource(
+                    sourceType = TmdbCollectionSourceType.DISCOVER,
+                    title = "$name Series",
+                    mediaType = TmdbCollectionMediaType.TV,
+                    sortBy = TmdbCollectionSort.POPULAR_DESC.value,
+                    filters = TmdbCollectionFilters(
+                        watchRegion = watchRegion,
+                        withWatchProviders = providerId
+                    )
+                ),
+                TmdbCollectionSource(
+                    sourceType = TmdbCollectionSourceType.DISCOVER,
+                    title = "$name Top Rated Movies",
+                    mediaType = TmdbCollectionMediaType.MOVIE,
+                    sortBy = TmdbCollectionSort.VOTE_AVERAGE_DESC.value,
+                    filters = TmdbCollectionFilters(
+                        watchRegion = watchRegion,
+                        withWatchProviders = providerId,
+                        voteCountGte = minVotesMovie
+                    )
+                ),
+                TmdbCollectionSource(
+                    sourceType = TmdbCollectionSourceType.DISCOVER,
+                    title = "$name Top Rated Series",
+                    mediaType = TmdbCollectionMediaType.TV,
+                    sortBy = TmdbCollectionSort.VOTE_AVERAGE_DESC.value,
+                    filters = TmdbCollectionFilters(
+                        watchRegion = watchRegion,
+                        withWatchProviders = providerId,
+                        voteCountGte = minVotesTv
+                    )
+                )
+            )
+        )
+
+        return listOf(
+            Collection(
+                id = "default_streaming_services",
+                title = "Streaming",
+                pinToTop = true,
+                focusGlowEnabled = true,
+                viewMode = FolderViewMode.TABBED_GRID,
+                showAllTab = true,
+                folders = listOf(
+                    serviceFolder("stream_netflix", "Netflix", "8", "netflix.png"),
+                    serviceFolder("stream_prime", "Prime Video", "9", "prime.png"),
+                    serviceFolder("stream_disney", "Disney+", "337", "disney.png"),
+                    serviceFolder("stream_hbomax", "HBO Max", "1899", "hbomax.png"),
+                    serviceFolder("stream_appletv", "Apple TV+", "350", "appletv.png"),
+                    serviceFolder("stream_hulu", "Hulu", "15", "hulu.png"),
+                    serviceFolder("stream_paramount", "Paramount+", "531", "paramount.png"),
+                    serviceFolder("stream_jiohotstar", "JioHotstar", "2336|122|220", "jiohotstar.png", watchRegion = "IN", minVotesMovie = 50, minVotesTv = 30),
+                    serviceFolder("stream_zee5", "ZEE5", "232", "zee5.png", watchRegion = "IN", minVotesMovie = 30, minVotesTv = 20),
+                    serviceFolder("stream_sonyliv", "SonyLIV", "237", "sonyliv.png", watchRegion = "IN", minVotesMovie = 30, minVotesTv = 20)
+                )
+            )
+        )
+    }
 
     val collections: Flow<List<Collection>> =
         profileManager.activeProfileId.flatMapLatest { pid ->
             factory.get(pid, FEATURE).data.map { prefs ->
-                parseCollections(prefs[collectionsKey])
+                resolveCollections(prefs)
             }
         }
 
     suspend fun setCollections(collections: List<Collection>) {
         store().edit { prefs ->
+            prefs[defaultStreamingSeededKey] = true
             if (collections.isEmpty()) {
                 prefs.remove(collectionsKey)
             } else {
@@ -74,27 +171,30 @@ class CollectionsDataStore @Inject constructor(
 
     suspend fun addCollection(collection: Collection) {
         store().edit { prefs ->
-            val current = parseCollections(prefs[collectionsKey]).toMutableList()
+            val current = resolveCollections(prefs).toMutableList()
             current.add(collection)
+            prefs[defaultStreamingSeededKey] = true
             prefs[collectionsKey] = gson.toJson(current.map { it.toSerializable() })
         }
     }
 
     suspend fun updateCollection(collection: Collection) {
         store().edit { prefs ->
-            val current = parseCollections(prefs[collectionsKey]).toMutableList()
+            val current = resolveCollections(prefs).toMutableList()
             val index = current.indexOfFirst { it.id == collection.id }
             if (index >= 0) {
                 current[index] = collection
             }
+            prefs[defaultStreamingSeededKey] = true
             prefs[collectionsKey] = gson.toJson(current.map { it.toSerializable() })
         }
     }
 
     suspend fun removeCollection(collectionId: String) {
         store().edit { prefs ->
-            val current = parseCollections(prefs[collectionsKey]).toMutableList()
+            val current = resolveCollections(prefs).toMutableList()
             current.removeAll { it.id == collectionId }
+            prefs[defaultStreamingSeededKey] = true
             if (current.isEmpty()) {
                 prefs.remove(collectionsKey)
             } else {
@@ -115,7 +215,7 @@ class CollectionsDataStore @Inject constructor(
 
     suspend fun getCurrentCollections(): List<Collection> {
         val prefs = store().data.first()
-        return parseCollections(prefs[collectionsKey])
+        return resolveCollections(prefs)
     }
 
     suspend fun exportCurrentProfileJson(): String? {

@@ -455,7 +455,7 @@ private fun HeroTitleContent(
                 contentDescription = preview.title,
                 onError = { logoLoadFailed = true },
                 modifier = Modifier
-                    .padding(start = 18.dp, top = 26.dp)
+                    .padding(start = 72.dp, top = 14.dp)
                     .height(82.dp)
                     .widthIn(min = 100.dp, max = 220.dp)
                     .fillMaxWidth(),
@@ -469,7 +469,7 @@ private fun HeroTitleContent(
                 color = NuvioTheme.colors.TextPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 18.dp, top = 24.dp)
+                modifier = Modifier.padding(start = 72.dp, top = 16.dp)
             )
         }
 

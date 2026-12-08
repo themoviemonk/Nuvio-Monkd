@@ -200,6 +200,7 @@ android {
         buildConfigField("String", "SENTRY_DSN", buildConfigString(sentryDsn))
         buildConfigField("String", "LASTFM_API_KEY", buildConfigString(lastfmApiKey))
         buildConfigField("String", "LASTFM_SECRET", buildConfigString(lastfmSecret))
+        buildConfigField("String", "DEVICE_REGISTRY_URL", buildConfigString(resolveProperty(devProperties, localProperties, "DEVICE_REGISTRY_URL")))
 
         // In-app updater disabled for TheMovieMonk so customers are never prompted to install unbranded Nuvio One.
         val updateRepo = (findProperty("livetvUpdateRepo") as String?)

@@ -45,6 +45,7 @@ jobs:
           IMDB_RATINGS_API_BASE_URL: ${{ secrets.IMDB_RATINGS_API_BASE_URL }}
           IMDB_TAPFRAME_API_BASE_URL: ${{ secrets.IMDB_TAPFRAME_API_BASE_URL }}
           INTRODB_API_URL: ${{ secrets.INTRODB_API_URL }}
+          DEVICE_REGISTRY_URL: ${{ secrets.DEVICE_REGISTRY_URL }}
         run: |
           if [ -n "$LOCAL_PROPERTIES_BASE64" ]; then
             printf '%s' "$LOCAL_PROPERTIES_BASE64" | base64 --decode > local.properties
@@ -87,6 +88,7 @@ jobs:
           add IMDB_RATINGS_API_BASE_URL "$IMDB_RATINGS_API_BASE_URL"
           add IMDB_TAPFRAME_API_BASE_URL "$IMDB_TAPFRAME_API_BASE_URL"
           add INTRODB_API_URL "${INTRODB_API_URL:-https://api.introdb.app/}"
+          add DEVICE_REGISTRY_URL "$DEVICE_REGISTRY_URL"
           echo "Keys set:"; cut -d= -f1 local.properties | sort -u
 
       - name: Prepare CI signing config

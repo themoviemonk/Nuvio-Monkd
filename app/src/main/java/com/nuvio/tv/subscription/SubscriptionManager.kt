@@ -1,12 +1,17 @@
 package com.nuvio.tv.subscription
 
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import com.nuvio.tv.BuildConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.util.UUID
+import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +46,7 @@ class SubscriptionManager @Inject constructor(
         private const val KEY_LAST_VERIFIED_ELAPSED_MS = "last_verified_elapsed_ms"
         private const val KEY_LAST_VERIFIED_WALL_MS = "last_verified_wall_ms"
         private const val KEY_LAST_BOOT_COUNT = "last_boot_count"
+        private const val KEY_FALLBACK_DEVICE_ID = "fallback_device_id"
 
         private const val OFFLINE_GRACE_MS = 24L * 60L * 60L * 1000L // 24 hours
         private const val PERIODIC_CHECK_INTERVAL_MS = 4L * 60L * 60L * 1000L // 4 hours
@@ -177,6 +183,15 @@ class SubscriptionManager @Inject constructor(
                 return@launch
             }
 
+            val deviceCheck = checkDeviceSlot(record.code, record.maxConnections)
+            if (deviceCheck is DeviceSlotResult.Denied) {
+                _state.value = SubscriptionState.NeedsActivation(
+                    isSubmitting = false,
+                    errorMessage = deviceCheck.message
+                )
+                return@launch
+            }
+
             saveVerificationState(
                 code = record.code,
                 plan = record.plan,
@@ -244,6 +259,16 @@ class SubscriptionManager @Inject constructor(
             _state.value = SubscriptionState.Locked(
                 code = record.code,
                 reason = reason
+            )
+            return
+        }
+
+        val deviceCheck = checkDeviceSlot(record.code, record.maxConnections)
+        if (deviceCheck is DeviceSlotResult.Denied) {
+            markLockedInPrefs()
+            _state.value = SubscriptionState.Locked(
+                code = record.code,
+                reason = deviceCheck.message
             )
             return
         }
@@ -356,6 +381,71 @@ class SubscriptionManager @Inject constructor(
             Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
         } catch (_: Exception) {
             -1
+        }
+    }
+
+    private fun stableDeviceId(): String {
+        val androidId = runCatching {
+            Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+        }.getOrNull()?.trim().orEmpty()
+        if (androidId.isNotEmpty() && androidId != "9774d56d682e549c") {
+            return androidId
+        }
+        val existing = prefs.getString(KEY_FALLBACK_DEVICE_ID, null)?.trim()
+        if (!existing.isNullOrEmpty()) return existing
+        val generated = UUID.randomUUID().toString()
+        prefs.edit().putString(KEY_FALLBACK_DEVICE_ID, generated).apply()
+        return generated
+    }
+
+    private fun deviceDisplayName(): String {
+        return "${Build.MANUFACTURER.orEmpty().trim()} ${Build.MODEL.orEmpty().trim()}".trim().ifEmpty { "Android TV" }
+    }
+
+    private sealed class DeviceSlotResult {
+        data object Allowed : DeviceSlotResult()
+        data class Denied(val message: String) : DeviceSlotResult()
+    }
+
+    private suspend fun checkDeviceSlot(code: String, maxConnections: Int): DeviceSlotResult = withContext(Dispatchers.IO) {
+        val registryBase = BuildConfig.DEVICE_REGISTRY_URL.trim()
+        if (registryBase.isEmpty()) return@withContext DeviceSlotResult.Allowed
+
+        try {
+            val sep = if (registryBase.contains('?')) '&' else '?'
+            val url = buildString {
+                append(registryBase)
+                append(sep)
+                append("code=").append(URLEncoder.encode(code, "UTF-8"))
+                append("&deviceId=").append(URLEncoder.encode(stableDeviceId(), "UTF-8"))
+                append("&deviceName=").append(URLEncoder.encode(deviceDisplayName(), "UTF-8"))
+                append("&max=").append(maxConnections.coerceAtLeast(1))
+            }
+            val request = Request.Builder()
+                .url(url)
+                .cacheControl(CacheControl.FORCE_NETWORK)
+                .build()
+            okHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "Device registry returned HTTP ${response.code}")
+                    return@withContext DeviceSlotResult.Allowed
+                }
+                val text = response.body?.string().orEmpty()
+                val json = JSONObject(text)
+                val allowed = json.optBoolean("allowed", true)
+                if (!allowed) {
+                    val used = json.optInt("used", maxConnections)
+                    val max = json.optInt("max", maxConnections)
+                    val msg = json.optString("message").takeIf { it.isNotBlank() }
+                        ?: "Device limit reached ($used/$max devices). Contact TheMovieMonk @ID on WhatsApp (+6281311556610)."
+                    DeviceSlotResult.Denied(msg)
+                } else {
+                    DeviceSlotResult.Allowed
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Device registry check error: ${e.message}")
+            DeviceSlotResult.Allowed
         }
     }
 

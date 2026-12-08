@@ -61,5 +61,8 @@ local-assets/supporter-profile-backgrounds/
 logs
 AGENTS.md
 /PR.md
-docs/
+docs/*
+!docs/.nojekyll
+!docs/tv-login/
+!docs/link/
 status-page/

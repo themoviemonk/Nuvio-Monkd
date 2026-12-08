@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TheMovieMonk — TV Sign In</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --card: #141414;
+      --border: #2a2a2a;
+      --accent: #f24e1e;
+      --accent-hover: #d93f12;
+      --text: #ffffff;
+      --muted: #a3a3a3;
+      --ok: #22c55e;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px 24px;
+    }
+    .brand {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      color: var(--text);
+      margin-bottom: 6px;
+      text-align: center;
+    }
+    .brand span { color: var(--accent); }
+    .subtitle {
+      font-size: 14px;
+      color: var(--muted);
+      text-align: center;
+      margin-bottom: 22px;
+    }
+    label {
+      display: block;
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    input {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0a0a0a;
+      color: var(--text);
+      font-size: 15px;
+      margin-bottom: 14px;
+      outline: none;
+    }
+    input:focus { border-color: var(--accent); }
+    .code-input {
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      font-weight: 700;
+      text-align: center;
+      font-size: 18px;
+    }
+    button {
+      width: 100%;
+      padding: 13px;
+      border: none;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:hover { background: var(--accent-hover); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .secondary {
+      background: transparent;
+      border: 1px solid var(--border);
+      margin-top: 10px;
+      font-weight: 600;
+    }
+    .secondary:hover { background: #1e1e1e; }
+    .status {
+      margin-top: 14px;
+      font-size: 13px;
+      text-align: center;
+      min-height: 18px;
+    }
+    .status.ok { color: var(--ok); }
+    .status.err { color: var(--err); }
+    .hidden { display: none; }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">TheMovie<span>Monk</span></div>
+    <div class="subtitle">Sign in to link your TV</div>
+
+    <div id="codeSection">
+      <label for="tvCode">TV Code</label>
+      <input id="tvCode" class="code-input" placeholder="XXXX-XXXX" autocomplete="off" />
+    </div>
+
+    <div id="authSection">
+      <label for="email">Email</label>
+      <input id="email" type="email" placeholder="you@example.com" autocomplete="email" />
+      <label for="password">Password</label>
+      <input id="password" type="password" placeholder="••••••••" autocomplete="current-password" />
+      <button id="signInBtn">Sign In &amp; Approve TV</button>
+      <button id="signUpBtn" class="secondary">Create Account</button>
+    </div>
+
+    <div id="signedInSection" class="hidden">
+      <div class="subtitle" id="userEmailLabel"></div>
+      <button id="approveBtn">Approve TV Login</button>
+      <button id="signOutBtn" class="secondary">Sign Out</button>
+    </div>
+
+    <div id="status" class="status"></div>
+  </div>
+
+  <script>
+    // Replace SUPABASE_ANON_KEY with your Supabase Publishable / anon key
+    const SUPABASE_URL = "https://neaqbfctlmzdiyaiijud.supabase.co";
+    const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5lYXFiZmN0bG16ZGl5YWlpanVkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY3NDAwNDYsImV4cCI6MjExMjMxNjA0Nn0.3nA81znDi2sTlqF23sMm454qaL0yaCR0fkjztUsG-ro";
+
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const params = new URLSearchParams(window.location.search);
+    const codeInput = document.getElementById("tvCode");
+    const statusEl = document.getElementById("status");
+    const authSection = document.getElementById("authSection");
+    const signedInSection = document.getElementById("signedInSection");
+    const userEmailLabel = document.getElementById("userEmailLabel");
+
+    const urlCode = params.get("code") || params.get("user_code") || "";
+    if (urlCode) codeInput.value = urlCode.trim().toUpperCase();
+
+    function setStatus(msg, type = "") {
+      statusEl.textContent = msg;
+      statusEl.className = "status " + type;
+    }
+
+    async function approveTv(session) {
+      const code = codeInput.value.trim().toUpperCase();
+      if (!code) {
+        setStatus("Please enter the code shown on your TV.", "err");
+        return;
+      }
+      setStatus("Approving TV…");
+      const { error } = await sb.rpc("approve_tv_login_session", { p_code: code });
+      if (error) {
+        setStatus("Could not approve TV: " + error.message, "err");
+      } else {
+        setStatus("TV approved! You can return to your TV now.", "ok");
+      }
+    }
+
+    async function refreshSession() {
+      const { data: { session } } = await sb.auth.getSession();
+      if (session) {
+        authSection.classList.add("hidden");
+        signedInSection.classList.remove("hidden");
+        userEmailLabel.textContent = "Signed in as " + (session.user?.email || "account");
+      } else {
+        authSection.classList.remove("hidden");
+        signedInSection.classList.add("hidden");
+      }
+    }
+
+    document.getElementById("signInBtn").onclick = async () => {
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+      if (!email || !password) return setStatus("Enter email and password.", "err");
+      setStatus("Signing in…");
+      const { data, error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) return setStatus(error.message, "err");
+      await refreshSession();
+      if (codeInput.value.trim()) await approveTv(data.session);
+    };
+
+    document.getElementById("signUpBtn").onclick = async () => {
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+      if (!email || !password) return setStatus("Enter email and password.", "err");
+      setStatus("Creating account…");
+      const { data, error } = await sb.auth.signUp({ email, password });
+      if (error) return setStatus(error.message, "err");
+      if (data.session) {
+        await refreshSession();
+        if (codeInput.value.trim()) await approveTv(data.session);
+      } else {
+        setStatus("Check your email to confirm your account, then sign in.", "ok");
+      }
+    };
+
+    document.getElementById("approveBtn").onclick = async () => {
+      const { data: { session } } = await sb.auth.getSession();
+      if (session) await approveTv(session);
+    };
+
+    document.getElementById("signOutBtn").onclick = async () => {
+      await sb.auth.signOut();
+      setStatus("");
+      await refreshSession();
+    };
+
+    refreshSession();
+  </script>
+</body>
+</html>

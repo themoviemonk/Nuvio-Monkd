@@ -63,6 +63,12 @@ jobs:
               *api.nuvio.tv*)
                 # Official Nuvio accounts: the app's built-in nuvio.tv login pages are already right.
                 ;;
+              *.supabase.co*)
+                # Supabase Cloud backend: TV/device login web pages are hosted on GitHub Pages.
+                add TV_LOGIN_WEB_BASE_URL "https://themoviemonk.github.io/Nuvio-Monkd/tv-login"
+                add DEVICE_LOGIN_WEB_BASE_URL "https://themoviemonk.github.io/Nuvio-Monkd/link"
+                add AVATAR_PUBLIC_BASE_URL "$BACKEND/storage/v1/object/public/avatars"
+                ;;
               *)
                 # Self-hosted server: its login pages live on the server itself.
                 add TV_LOGIN_WEB_BASE_URL "$BACKEND/tv-login"

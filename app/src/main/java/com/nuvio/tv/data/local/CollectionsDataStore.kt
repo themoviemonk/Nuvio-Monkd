@@ -67,63 +67,149 @@ class CollectionsDataStore @Inject constructor(
     }
 
     private fun defaultStreamingCollections(): List<Collection> {
-        fun serviceFolder(
+        val nonEnglishLangs = "es|ko|ja|fr|de|hi|it|pt|zh|tr|th|id|ta|te|ml|bn|sv|da|no|pl"
+        val xperienceCdn = "https://cdn.xperience-app.com/covers"
+
+        fun tmdbServiceSources(
+            name: String,
+            providerId: String,
+            watchRegion: String
+        ): List<CollectionSource> = listOf(
+            TmdbCollectionSource(
+                sourceType = TmdbCollectionSourceType.DISCOVER,
+                title = "Top 100 $name Shows (English)",
+                mediaType = TmdbCollectionMediaType.TV,
+                sortBy = TmdbCollectionSort.POPULAR_DESC.value,
+                filters = TmdbCollectionFilters(
+                    watchRegion = watchRegion,
+                    withWatchProviders = providerId,
+                    withOriginalLanguage = "en"
+                )
+            ),
+            TmdbCollectionSource(
+                sourceType = TmdbCollectionSourceType.DISCOVER,
+                title = "Top 100 $name Movies (English)",
+                mediaType = TmdbCollectionMediaType.MOVIE,
+                sortBy = TmdbCollectionSort.POPULAR_DESC.value,
+                filters = TmdbCollectionFilters(
+                    watchRegion = watchRegion,
+                    withWatchProviders = providerId,
+                    withOriginalLanguage = "en"
+                )
+            ),
+            TmdbCollectionSource(
+                sourceType = TmdbCollectionSourceType.DISCOVER,
+                title = "Top 100 $name Shows (Non-English)",
+                mediaType = TmdbCollectionMediaType.TV,
+                sortBy = TmdbCollectionSort.POPULAR_DESC.value,
+                filters = TmdbCollectionFilters(
+                    watchRegion = watchRegion,
+                    withWatchProviders = providerId,
+                    withOriginalLanguage = nonEnglishLangs
+                )
+            ),
+            TmdbCollectionSource(
+                sourceType = TmdbCollectionSourceType.DISCOVER,
+                title = "Top 100 $name Movies (Non-English)",
+                mediaType = TmdbCollectionMediaType.MOVIE,
+                sortBy = TmdbCollectionSort.POPULAR_DESC.value,
+                filters = TmdbCollectionFilters(
+                    watchRegion = watchRegion,
+                    withWatchProviders = providerId,
+                    withOriginalLanguage = nonEnglishLangs
+                )
+            )
+        )
+
+        fun xperienceServiceFolder(
+            id: String,
+            name: String,
+            providerId: String,
+            xperienceSlug: String,
+            watchRegion: String = "US"
+        ): CollectionFolder = CollectionFolder(
+            id = id,
+            title = name,
+            coverImageUrl = "$xperienceCdn/default/streaming_services.$xperienceSlug.webp?v=9",
+            focusGifUrl = "$xperienceCdn/default/streaming_services.$xperienceSlug.focus.gif?v=7",
+            focusGifEnabled = true,
+            titleLogoUrl = "$xperienceCdn/logomark/streaming_services.$xperienceSlug.logo.webp?v=10",
+            heroBackdropUrl = "$xperienceCdn/default/streaming_services.$xperienceSlug.backdrop.webp?v=9",
+            tileShape = PosterShape.LANDSCAPE,
+            hideTitle = true,
+            sources = tmdbServiceSources(name, providerId, watchRegion)
+        )
+
+        fun localServiceFolder(
             id: String,
             name: String,
             providerId: String,
             assetFile: String,
-            watchRegion: String = "US",
-            minVotesMovie: Int = 200,
-            minVotesTv: Int = 150
+            watchRegion: String = "IN"
         ): CollectionFolder = CollectionFolder(
             id = id,
             title = name,
             coverImageUrl = "file:///android_asset/streaming_tiles/$assetFile",
+            focusGifUrl = null,
+            focusGifEnabled = false,
+            titleLogoUrl = "file:///android_asset/streaming_logos/$assetFile",
+            heroBackdropUrl = "file:///android_asset/streaming_glows/$assetFile",
             tileShape = PosterShape.LANDSCAPE,
             hideTitle = true,
-            sources = listOf(
-                TmdbCollectionSource(
-                    sourceType = TmdbCollectionSourceType.DISCOVER,
-                    title = "$name Movies",
-                    mediaType = TmdbCollectionMediaType.MOVIE,
-                    sortBy = TmdbCollectionSort.POPULAR_DESC.value,
-                    filters = TmdbCollectionFilters(
-                        watchRegion = watchRegion,
-                        withWatchProviders = providerId
-                    )
-                ),
-                TmdbCollectionSource(
-                    sourceType = TmdbCollectionSourceType.DISCOVER,
-                    title = "$name Series",
-                    mediaType = TmdbCollectionMediaType.TV,
-                    sortBy = TmdbCollectionSort.POPULAR_DESC.value,
-                    filters = TmdbCollectionFilters(
-                        watchRegion = watchRegion,
-                        withWatchProviders = providerId
-                    )
-                ),
-                TmdbCollectionSource(
-                    sourceType = TmdbCollectionSourceType.DISCOVER,
-                    title = "$name Top Rated Movies",
-                    mediaType = TmdbCollectionMediaType.MOVIE,
-                    sortBy = TmdbCollectionSort.VOTE_AVERAGE_DESC.value,
-                    filters = TmdbCollectionFilters(
-                        watchRegion = watchRegion,
-                        withWatchProviders = providerId,
-                        voteCountGte = minVotesMovie
-                    )
-                ),
-                TmdbCollectionSource(
-                    sourceType = TmdbCollectionSourceType.DISCOVER,
-                    title = "$name Top Rated Series",
-                    mediaType = TmdbCollectionMediaType.TV,
-                    sortBy = TmdbCollectionSort.VOTE_AVERAGE_DESC.value,
-                    filters = TmdbCollectionFilters(
-                        watchRegion = watchRegion,
-                        withWatchProviders = providerId,
-                        voteCountGte = minVotesTv
-                    )
-                )
+            sources = tmdbServiceSources(name, providerId, watchRegion)
+        )
+
+        fun genreFolder(
+            id: String,
+            name: String,
+            slug: String,
+            sources: List<CollectionSource>,
+            coverVersion: Int = 7
+        ): CollectionFolder = CollectionFolder(
+            id = id,
+            title = name,
+            coverImageUrl = "$xperienceCdn/default/genres.$slug.webp?v=$coverVersion",
+            focusGifUrl = null,
+            focusGifEnabled = false,
+            titleLogoUrl = "$xperienceCdn/default/genres.$slug.logo.webp?v=7",
+            heroBackdropUrl = "$xperienceCdn/default/genres.$slug.backdrop.webp?v=7",
+            tileShape = PosterShape.LANDSCAPE,
+            hideTitle = true,
+            sources = sources
+        )
+
+        fun genreMovieAndTvSources(
+            name: String,
+            movieFilters: TmdbCollectionFilters,
+            tvFilters: TmdbCollectionFilters
+        ): List<CollectionSource> = listOf(
+            TmdbCollectionSource(
+                sourceType = TmdbCollectionSourceType.DISCOVER,
+                title = "Popular $name Movies",
+                mediaType = TmdbCollectionMediaType.MOVIE,
+                sortBy = TmdbCollectionSort.POPULAR_DESC.value,
+                filters = movieFilters
+            ),
+            TmdbCollectionSource(
+                sourceType = TmdbCollectionSourceType.DISCOVER,
+                title = "Popular $name Shows",
+                mediaType = TmdbCollectionMediaType.TV,
+                sortBy = TmdbCollectionSort.POPULAR_DESC.value,
+                filters = tvFilters
+            ),
+            TmdbCollectionSource(
+                sourceType = TmdbCollectionSourceType.DISCOVER,
+                title = "Top Rated $name Movies",
+                mediaType = TmdbCollectionMediaType.MOVIE,
+                sortBy = TmdbCollectionSort.VOTE_AVERAGE_DESC.value,
+                filters = movieFilters.copy(voteCountGte = movieFilters.voteCountGte ?: 200)
+            ),
+            TmdbCollectionSource(
+                sourceType = TmdbCollectionSourceType.DISCOVER,
+                title = "Top Rated $name Shows",
+                mediaType = TmdbCollectionMediaType.TV,
+                sortBy = TmdbCollectionSort.VOTE_AVERAGE_DESC.value,
+                filters = tvFilters.copy(voteCountGte = tvFilters.voteCountGte ?: 100)
             )
         )
 
@@ -136,16 +222,192 @@ class CollectionsDataStore @Inject constructor(
                 viewMode = FolderViewMode.TABBED_GRID,
                 showAllTab = true,
                 folders = listOf(
-                    serviceFolder("stream_netflix", "Netflix", "8", "netflix.png"),
-                    serviceFolder("stream_prime", "Prime Video", "9", "prime.png"),
-                    serviceFolder("stream_disney", "Disney+", "337", "disney.png"),
-                    serviceFolder("stream_hbomax", "HBO Max", "1899", "hbomax.png"),
-                    serviceFolder("stream_appletv", "Apple TV+", "350", "appletv.png"),
-                    serviceFolder("stream_hulu", "Hulu", "15", "hulu.png"),
-                    serviceFolder("stream_paramount", "Paramount+", "531", "paramount.png"),
-                    serviceFolder("stream_jiohotstar", "JioHotstar", "2336|122|220", "jiohotstar.png", watchRegion = "IN", minVotesMovie = 50, minVotesTv = 30),
-                    serviceFolder("stream_zee5", "ZEE5", "232", "zee5.png", watchRegion = "IN", minVotesMovie = 30, minVotesTv = 20),
-                    serviceFolder("stream_sonyliv", "SonyLIV", "237", "sonyliv.png", watchRegion = "IN", minVotesMovie = 30, minVotesTv = 20)
+                    xperienceServiceFolder("stream_netflix", "Netflix", "8", "netflix"),
+                    xperienceServiceFolder("stream_prime", "Prime Video", "9", "prime_video"),
+                    xperienceServiceFolder("stream_disney", "Disney+", "337", "disney_plus"),
+                    xperienceServiceFolder("stream_hbomax", "HBO Max", "1899", "hbo_max"),
+                    xperienceServiceFolder("stream_appletv", "Apple TV+", "350", "apple_tv_plus"),
+                    xperienceServiceFolder("stream_hulu", "Hulu", "15", "hulu"),
+                    xperienceServiceFolder("stream_paramount", "Paramount+", "531", "paramount_plus"),
+                    xperienceServiceFolder("stream_peacock", "Peacock", "386|387", "peacock"),
+                    xperienceServiceFolder("stream_crunchyroll", "Crunchyroll", "283", "crunchyroll"),
+                    xperienceServiceFolder("stream_shudder", "Shudder", "99", "shudder"),
+                    xperienceServiceFolder("stream_mgmplus", "MGM+", "34|583|636", "mgm_plus"),
+                    xperienceServiceFolder("stream_discoveryplus", "Discovery+", "520|403|584", "discovery_plus"),
+                    localServiceFolder("stream_jiohotstar", "JioHotstar", "2336|122|220", "jiohotstar.png"),
+                    localServiceFolder("stream_zee5", "ZEE5", "232", "zee5.png"),
+                    localServiceFolder("stream_sonyliv", "SonyLIV", "237", "sonyliv.png")
+                )
+            ),
+            Collection(
+                id = "default_genres",
+                title = "Genres",
+                pinToTop = true,
+                focusGlowEnabled = true,
+                viewMode = FolderViewMode.TABBED_GRID,
+                showAllTab = true,
+                folders = listOf(
+                    genreFolder(
+                        "genre_action", "Action", "action",
+                        genreMovieAndTvSources("Action", TmdbCollectionFilters(withGenres = "28"), TmdbCollectionFilters(withGenres = "10759"))
+                    ),
+                    genreFolder(
+                        "genre_comedy", "Comedy", "comedy",
+                        genreMovieAndTvSources("Comedy", TmdbCollectionFilters(withGenres = "35"), TmdbCollectionFilters(withGenres = "35"))
+                    ),
+                    genreFolder(
+                        "genre_drama", "Drama", "drama",
+                        genreMovieAndTvSources("Drama", TmdbCollectionFilters(withGenres = "18"), TmdbCollectionFilters(withGenres = "18"))
+                    ),
+                    genreFolder(
+                        "genre_scifi", "Sci-Fi", "sci_fi",
+                        genreMovieAndTvSources("Sci-Fi", TmdbCollectionFilters(withGenres = "878"), TmdbCollectionFilters(withGenres = "10765"))
+                    ),
+                    genreFolder(
+                        "genre_horror", "Horror", "horror",
+                        genreMovieAndTvSources("Horror", TmdbCollectionFilters(withGenres = "27"), TmdbCollectionFilters(withGenres = "9648"))
+                    ),
+                    genreFolder(
+                        "genre_crime", "Crime", "crime",
+                        genreMovieAndTvSources("Crime", TmdbCollectionFilters(withGenres = "80"), TmdbCollectionFilters(withGenres = "80"))
+                    ),
+                    genreFolder(
+                        "genre_fantasy", "Fantasy", "fantasy",
+                        genreMovieAndTvSources("Fantasy", TmdbCollectionFilters(withGenres = "14"), TmdbCollectionFilters(withGenres = "10765"))
+                    ),
+                    genreFolder(
+                        "genre_mystery", "Mystery", "mystery",
+                        genreMovieAndTvSources("Mystery", TmdbCollectionFilters(withGenres = "9648"), TmdbCollectionFilters(withGenres = "9648"))
+                    ),
+                    genreFolder(
+                        "genre_romance", "Romance", "romance",
+                        genreMovieAndTvSources("Romance", TmdbCollectionFilters(withGenres = "10749"), TmdbCollectionFilters(withGenres = "18", withKeywords = "9840"))
+                    ),
+                    genreFolder(
+                        "genre_thrillers", "Thrillers", "thrillers",
+                        genreMovieAndTvSources("Thrillers", TmdbCollectionFilters(withGenres = "53"), TmdbCollectionFilters(withGenres = "80,9648"))
+                    ),
+                    genreFolder(
+                        "genre_documentaries", "Documentaries", "documentaries",
+                        genreMovieAndTvSources("Documentaries", TmdbCollectionFilters(withGenres = "99"), TmdbCollectionFilters(withGenres = "99"))
+                    ),
+                    genreFolder(
+                        "genre_animated", "Animated", "animated",
+                        genreMovieAndTvSources("Animated", TmdbCollectionFilters(withGenres = "16"), TmdbCollectionFilters(withGenres = "16"))
+                    ),
+                    genreFolder(
+                        "genre_bollywood", "Bollywood", "bollywood",
+                        genreMovieAndTvSources(
+                            "Bollywood",
+                            TmdbCollectionFilters(withOriginalLanguage = "hi", withOriginCountry = "IN", voteCountGte = 50),
+                            TmdbCollectionFilters(withOriginalLanguage = "hi", withOriginCountry = "IN", voteCountGte = 20)
+                        )
+                    ),
+                    genreFolder(
+                        "genre_kdrama", "K-Drama", "k_drama",
+                        listOf(
+                            TmdbCollectionSource(
+                                sourceType = TmdbCollectionSourceType.DISCOVER,
+                                title = "Popular K-Drama",
+                                mediaType = TmdbCollectionMediaType.TV,
+                                sortBy = TmdbCollectionSort.POPULAR_DESC.value,
+                                filters = TmdbCollectionFilters(withOriginalLanguage = "ko", withOriginCountry = "KR", withGenres = "18")
+                            ),
+                            TmdbCollectionSource(
+                                sourceType = TmdbCollectionSourceType.DISCOVER,
+                                title = "Top Rated K-Drama",
+                                mediaType = TmdbCollectionMediaType.TV,
+                                sortBy = TmdbCollectionSort.VOTE_AVERAGE_DESC.value,
+                                filters = TmdbCollectionFilters(withOriginalLanguage = "ko", withOriginCountry = "KR", withGenres = "18", voteCountGte = 50)
+                            ),
+                            TmdbCollectionSource(
+                                sourceType = TmdbCollectionSourceType.DISCOVER,
+                                title = "Latest K-Drama",
+                                mediaType = TmdbCollectionMediaType.TV,
+                                sortBy = TmdbCollectionSort.FIRST_AIR_DATE_DESC.value,
+                                filters = TmdbCollectionFilters(withOriginalLanguage = "ko", withOriginCountry = "KR", withGenres = "18", voteCountGte = 10)
+                            )
+                        )
+                    ),
+                    genreFolder(
+                        "genre_anime", "Anime", "anime",
+                        genreMovieAndTvSources(
+                            "Anime",
+                            TmdbCollectionFilters(withGenres = "16", withOriginalLanguage = "ja"),
+                            TmdbCollectionFilters(withGenres = "16", withOriginalLanguage = "ja")
+                        ),
+                        coverVersion = 2
+                    ),
+                    genreFolder(
+                        "genre_westerns", "Westerns", "westerns",
+                        genreMovieAndTvSources("Westerns", TmdbCollectionFilters(withGenres = "37"), TmdbCollectionFilters(withGenres = "37"))
+                    ),
+                    genreFolder(
+                        "genre_sports", "Sports", "sports",
+                        genreMovieAndTvSources(
+                            "Sports",
+                            TmdbCollectionFilters(withKeywords = "6075", voteCountGte = 50),
+                            TmdbCollectionFilters(withKeywords = "6075", voteCountGte = 20)
+                        )
+                    ),
+                    genreFolder(
+                        "genre_musicals", "Musicals", "musicals",
+                        listOf(
+                            TmdbCollectionSource(
+                                sourceType = TmdbCollectionSourceType.DISCOVER,
+                                title = "Popular Musicals",
+                                mediaType = TmdbCollectionMediaType.MOVIE,
+                                sortBy = TmdbCollectionSort.POPULAR_DESC.value,
+                                filters = TmdbCollectionFilters(withGenres = "10402")
+                            ),
+                            TmdbCollectionSource(
+                                sourceType = TmdbCollectionSourceType.DISCOVER,
+                                title = "Top Rated Musicals",
+                                mediaType = TmdbCollectionMediaType.MOVIE,
+                                sortBy = TmdbCollectionSort.VOTE_AVERAGE_DESC.value,
+                                filters = TmdbCollectionFilters(withGenres = "10402", voteCountGte = 150)
+                            ),
+                            TmdbCollectionSource(
+                                sourceType = TmdbCollectionSourceType.DISCOVER,
+                                title = "Latest Musicals",
+                                mediaType = TmdbCollectionMediaType.MOVIE,
+                                sortBy = TmdbCollectionSort.RELEASE_DATE_DESC.value,
+                                filters = TmdbCollectionFilters(withGenres = "10402", voteCountGte = 20)
+                            )
+                        )
+                    ),
+                    genreFolder(
+                        "genre_spy", "Spy Thrillers", "spy",
+                        genreMovieAndTvSources(
+                            "Spy Thrillers",
+                            TmdbCollectionFilters(withKeywords = "470", voteCountGte = 50),
+                            TmdbCollectionFilters(withKeywords = "470", voteCountGte = 20)
+                        )
+                    ),
+                    genreFolder(
+                        "genre_war", "War", "war",
+                        genreMovieAndTvSources("War", TmdbCollectionFilters(withGenres = "10752"), TmdbCollectionFilters(withGenres = "10768"))
+                    ),
+                    genreFolder(
+                        "genre_adventure", "Adventure", "adventure",
+                        genreMovieAndTvSources("Adventure", TmdbCollectionFilters(withGenres = "12"), TmdbCollectionFilters(withGenres = "10759"))
+                    ),
+                    genreFolder(
+                        "genre_family", "Family", "family",
+                        genreMovieAndTvSources("Family", TmdbCollectionFilters(withGenres = "10751"), TmdbCollectionFilters(withGenres = "10751"))
+                    ),
+                    genreFolder(
+                        "genre_history", "History", "history",
+                        genreMovieAndTvSources("History", TmdbCollectionFilters(withGenres = "36"), TmdbCollectionFilters(withGenres = "10768|99"))
+                    ),
+                    genreFolder(
+                        "genre_romcom", "Romantic Comedy", "romantic_comedy",
+                        genreMovieAndTvSources(
+                            "Romantic Comedy",
+                            TmdbCollectionFilters(withGenres = "10749,35"),
+                            TmdbCollectionFilters(withGenres = "35", withKeywords = "9840", voteCountGte = 20)
+                        )
+                    )
                 )
             )
         )

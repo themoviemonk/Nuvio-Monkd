@@ -379,15 +379,18 @@ private fun ModernCatalogRowItem(
         )
     }
 
+    val isLandscapeCollectionFolder =
+        payload is ModernPayload.CollectionFolder && payload.posterShape == PosterShape.LANDSCAPE
+
     ModernCarouselCard(
         item = item,
         useLandscapeOverlayTreatment = useLandscapePosters,
         alwaysShowLandscapeClearlogo = alwaysShowLandscapeClearlogo,
         showLabels = showLabels,
         placeholderShimmerOffsetState = placeholderShimmerOffsetState,
-        cardCornerRadius = posterCardCornerRadius,
-        cardWidth = cardMetrics.width,
-        cardHeight = cardMetrics.height,
+        cardCornerRadius = if (isLandscapeCollectionFolder) 18.dp else posterCardCornerRadius,
+        cardWidth = if (isLandscapeCollectionFolder) 196.dp else cardMetrics.width,
+        cardHeight = if (isLandscapeCollectionFolder) 104.dp else cardMetrics.height,
         modifier = modifier,
         focusedPosterBackdropExpandEnabled = effectiveExpandEnabled,
         isBackdropExpanded = effectiveBackdropExpanded,

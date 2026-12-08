@@ -269,15 +269,17 @@ private fun FolderHeader(folder: com.nuvio.tv.domain.model.CollectionFolder) {
                 style = MaterialTheme.typography.headlineLarge
             )
         }
-        Text(
-            text = folder.title,
-            style = MaterialTheme.typography.headlineMedium.copy(
-                textDirection = folder.title.contentTextDirection()
-            ),
-            color = NuvioTheme.colors.TextPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        if (!folder.hideTitle || folder.coverImageUrl.isNullOrBlank()) {
+            Text(
+                text = folder.title,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    textDirection = folder.title.contentTextDirection()
+                ),
+                color = NuvioTheme.colors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -333,16 +335,18 @@ private fun TabbedGridContent(
                 style = MaterialTheme.typography.headlineLarge
             )
         }
-        Text(
-            text = folder.title,
-            style = MaterialTheme.typography.headlineMedium.copy(
-                textDirection = folder.title.contentTextDirection()
-            ),
-            color = NuvioTheme.colors.TextPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 300.dp)
-        )
+        if (!folder.hideTitle || folder.coverImageUrl.isNullOrBlank()) {
+            Text(
+                text = folder.title,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    textDirection = folder.title.contentTextDirection()
+                ),
+                color = NuvioTheme.colors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 300.dp)
+            )
+        }
 
         if (uiState.tabs.size > 1) {
             TabRow(

@@ -77,6 +77,28 @@ class CollectionsDataStore @Inject constructor(
         ): List<CollectionSource> = listOf(
             TmdbCollectionSource(
                 sourceType = TmdbCollectionSourceType.DISCOVER,
+                title = "Latest Releases",
+                mediaType = TmdbCollectionMediaType.MOVIE,
+                sortBy = TmdbCollectionSort.RELEASE_DATE_DESC.value,
+                filters = TmdbCollectionFilters(
+                    watchRegion = watchRegion,
+                    withWatchProviders = providerId,
+                    voteCountGte = 5
+                )
+            ),
+            TmdbCollectionSource(
+                sourceType = TmdbCollectionSourceType.DISCOVER,
+                title = "Latest Releases",
+                mediaType = TmdbCollectionMediaType.TV,
+                sortBy = TmdbCollectionSort.FIRST_AIR_DATE_DESC.value,
+                filters = TmdbCollectionFilters(
+                    watchRegion = watchRegion,
+                    withWatchProviders = providerId,
+                    voteCountGte = 5
+                )
+            ),
+            TmdbCollectionSource(
+                sourceType = TmdbCollectionSourceType.DISCOVER,
                 title = "Top 100 $name Shows (English)",
                 mediaType = TmdbCollectionMediaType.TV,
                 sortBy = TmdbCollectionSort.POPULAR_DESC.value,

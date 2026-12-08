@@ -245,7 +245,7 @@ class TmdbCollectionSourceResolver @Inject constructor(
                     TmdbCollectionSourceType.COMPANY -> source.tmdbId?.toString()
                     else -> filters.withCompanies
                 },
-                releaseDateLte = filters.releaseDateLte,
+                releaseDateLte = filters.releaseDateLte ?: if (source.sortBy == TmdbCollectionSort.RELEASE_DATE_DESC.value) today else null,
                 voteCountGte = filters.voteCountGte,
                 withGenres = filters.withGenres,
                 releaseDateGte = filters.releaseDateGte,
@@ -278,7 +278,7 @@ class TmdbCollectionSourceResolver @Inject constructor(
                     TmdbCollectionSourceType.NETWORK -> source.tmdbId?.toString()
                     else -> filters.withNetworks
                 },
-                firstAirDateLte = filters.releaseDateLte ?: if (source.sourceType == TmdbCollectionSourceType.NETWORK) today else null,
+                firstAirDateLte = filters.releaseDateLte ?: if (source.sourceType == TmdbCollectionSourceType.NETWORK || source.sortBy == TmdbCollectionSort.FIRST_AIR_DATE_DESC.value) today else null,
                 withStatus = if (source.sourceType == TmdbCollectionSourceType.NETWORK) "0|3|4" else null,
                 voteCountGte = filters.voteCountGte,
                 withGenres = filters.withGenres,

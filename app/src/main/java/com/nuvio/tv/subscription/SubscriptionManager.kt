@@ -32,7 +32,8 @@ import okhttp3.Request
 @Singleton
 class SubscriptionManager @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val okHttpClient: OkHttpClient
+    private val okHttpClient: OkHttpClient,
+    private val remoteProvisioningManager: dagger.Lazy<RemoteProvisioningManager>
 ) {
     companion object {
         private const val TAG = "SubscriptionManager"
@@ -159,6 +160,7 @@ class SubscriptionManager @Inject constructor(
                     networkWallMs = networkWallMs,
                     isActive = false
                 )
+                triggerProvisioningWipe()
                 _state.value = SubscriptionState.Locked(
                     code = record.code,
                     reason = "Account status: ${record.status.ifEmpty { "INACTIVE" }}"
@@ -176,6 +178,7 @@ class SubscriptionManager @Inject constructor(
                     networkWallMs = networkWallMs,
                     isActive = false
                 )
+                triggerProvisioningWipe()
                 _state.value = SubscriptionState.Locked(
                     code = record.code,
                     reason = "Expired on ${record.expiryDate}"
@@ -185,6 +188,7 @@ class SubscriptionManager @Inject constructor(
 
             val deviceCheck = checkDeviceSlot(record.code, record.maxConnections)
             if (deviceCheck is DeviceSlotResult.Denied) {
+                triggerProvisioningWipe()
                 _state.value = SubscriptionState.NeedsActivation(
                     isSubmitting = false,
                     errorMessage = deviceCheck.message
@@ -207,6 +211,9 @@ class SubscriptionManager @Inject constructor(
                 daysRemaining = daysRemaining,
                 isOfflineGrace = false
             )
+            if (deviceCheck is DeviceSlotResult.Allowed) {
+                deviceCheck.provisioning?.let { triggerProvisioningApply(it) }
+            }
         }
     }
 
@@ -232,6 +239,7 @@ class SubscriptionManager @Inject constructor(
         val record = SubscriptionCsvParser.findRecordByCode(csvBody, savedCode)
         if (record == null) {
             markLockedInPrefs()
+            triggerProvisioningWipe()
             _state.value = SubscriptionState.Locked(
                 code = savedCode,
                 reason = "Access Code removed or disconnected."
@@ -251,6 +259,7 @@ class SubscriptionManager @Inject constructor(
                 networkWallMs = networkWallMs,
                 isActive = false
             )
+            triggerProvisioningWipe()
             val reason = if (!isActiveStatus) {
                 "Account status: ${record.status.ifEmpty { "DISCONNECTED" }}"
             } else {
@@ -266,6 +275,7 @@ class SubscriptionManager @Inject constructor(
         val deviceCheck = checkDeviceSlot(record.code, record.maxConnections)
         if (deviceCheck is DeviceSlotResult.Denied) {
             markLockedInPrefs()
+            triggerProvisioningWipe()
             _state.value = SubscriptionState.Locked(
                 code = record.code,
                 reason = deviceCheck.message
@@ -288,6 +298,9 @@ class SubscriptionManager @Inject constructor(
             daysRemaining = daysRemaining,
             isOfflineGrace = false
         )
+        if (deviceCheck is DeviceSlotResult.Allowed) {
+            deviceCheck.provisioning?.let { triggerProvisioningApply(it) }
+        }
     }
 
     private fun evaluateOfflineGrace(savedCode: String): SubscriptionState {
@@ -403,13 +416,55 @@ class SubscriptionManager @Inject constructor(
     }
 
     private sealed class DeviceSlotResult {
-        data object Allowed : DeviceSlotResult()
+        data class Allowed(val provisioning: RemoteProvisioningConfig? = null) : DeviceSlotResult()
         data class Denied(val message: String) : DeviceSlotResult()
+    }
+
+    private fun triggerProvisioningApply(config: RemoteProvisioningConfig) {
+        scope.launch {
+            runCatching { remoteProvisioningManager.get().applyProvisioning(config) }
+                .onFailure { Log.w(TAG, "Provisioning apply failed: ${it.message}") }
+        }
+    }
+
+    private fun triggerProvisioningWipe() {
+        scope.launch {
+            runCatching { remoteProvisioningManager.get().wipeAllManaged() }
+                .onFailure { Log.w(TAG, "Provisioning wipe failed: ${it.message}") }
+        }
+    }
+
+    private fun parseProvisioning(json: JSONObject): RemoteProvisioningConfig? {
+        val provObj = json.optJSONObject("provisioning") ?: return null
+        val found = provObj.optBoolean("found", false)
+        val status = provObj.optString("status", "")
+        val addons = mutableListOf<String>()
+        val addonsArr = provObj.optJSONArray("addons")
+        if (addonsArr != null) {
+            for (i in 0 until addonsArr.length()) {
+                val u = addonsArr.optString(i).trim()
+                if (u.isNotEmpty()) addons.add(u)
+            }
+        } else {
+            val rawAddons = provObj.optString("addons", "")
+            rawAddons.split(',', ';', '\n', '\r', '|')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .forEach { addons.add(it) }
+        }
+        return RemoteProvisioningConfig(
+            found = found,
+            status = status,
+            addons = addons,
+            iptvUrl = provObj.optString("iptvUrl", "").trim(),
+            iptvUsername = provObj.optString("iptvUsername", "").trim(),
+            iptvPassword = provObj.optString("iptvPassword", "").trim()
+        )
     }
 
     private suspend fun checkDeviceSlot(code: String, maxConnections: Int): DeviceSlotResult = withContext(Dispatchers.IO) {
         val registryBase = BuildConfig.DEVICE_REGISTRY_URL.trim()
-        if (registryBase.isEmpty()) return@withContext DeviceSlotResult.Allowed
+        if (registryBase.isEmpty()) return@withContext DeviceSlotResult.Allowed()
 
         try {
             val sep = if (registryBase.contains('?')) '&' else '?'
@@ -428,7 +483,7 @@ class SubscriptionManager @Inject constructor(
             okHttpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     Log.w(TAG, "Device registry returned HTTP ${response.code}")
-                    return@withContext DeviceSlotResult.Allowed
+                    return@withContext DeviceSlotResult.Allowed()
                 }
                 val text = response.body?.string().orEmpty()
                 val json = JSONObject(text)
@@ -440,12 +495,12 @@ class SubscriptionManager @Inject constructor(
                         ?: "Device limit reached ($used/$max devices). Contact TheMovieMonk @ID on WhatsApp (+6281311556610)."
                     DeviceSlotResult.Denied(msg)
                 } else {
-                    DeviceSlotResult.Allowed
+                    DeviceSlotResult.Allowed(provisioning = parseProvisioning(json))
                 }
             }
         } catch (e: Exception) {
             Log.w(TAG, "Device registry check error: ${e.message}")
-            DeviceSlotResult.Allowed
+            DeviceSlotResult.Allowed()
         }
     }
 

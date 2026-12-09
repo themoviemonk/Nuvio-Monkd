@@ -61,7 +61,27 @@ class CollectionsDataStore @Inject constructor(
         val raw = prefs[collectionsKey]
         val parsed = parseCollections(raw)
         if (parsed.isNotEmpty() || prefs[defaultStreamingSeededKey] == true) {
-            return parsed
+            val localGifMap = mapOf(
+                "stream_jiohotstar" to "file:///android_asset/streaming_gifs/jiohotstar.gif",
+                "stream_zee5" to "file:///android_asset/streaming_gifs/zee5.gif",
+                "stream_sonyliv" to "file:///android_asset/streaming_gifs/sonyliv.gif"
+            )
+            return parsed.map { collection ->
+                if (collection.id != "default_streaming_services") {
+                    collection
+                } else {
+                    collection.copy(
+                        folders = collection.folders.map { folder ->
+                            val gif = localGifMap[folder.id]
+                            if (gif != null && folder.focusGifUrl.isNullOrBlank()) {
+                                folder.copy(focusGifUrl = gif, focusGifEnabled = true)
+                            } else {
+                                folder
+                            }
+                        }
+                    )
+                }
+            }
         }
         return defaultStreamingCollections()
     }
@@ -168,18 +188,21 @@ class CollectionsDataStore @Inject constructor(
             providerId: String,
             assetFile: String,
             watchRegion: String = "IN"
-        ): CollectionFolder = CollectionFolder(
-            id = id,
-            title = name,
-            coverImageUrl = "file:///android_asset/streaming_tiles/$assetFile",
-            focusGifUrl = null,
-            focusGifEnabled = false,
-            titleLogoUrl = "file:///android_asset/streaming_logos/$assetFile",
-            heroBackdropUrl = "file:///android_asset/streaming_glows/$assetFile",
-            tileShape = PosterShape.LANDSCAPE,
-            hideTitle = true,
-            sources = tmdbServiceSources(name, providerId, watchRegion)
-        )
+        ): CollectionFolder {
+            val gifFile = assetFile.substringBeforeLast(".") + ".gif"
+            return CollectionFolder(
+                id = id,
+                title = name,
+                coverImageUrl = "file:///android_asset/streaming_tiles/$assetFile",
+                focusGifUrl = "file:///android_asset/streaming_gifs/$gifFile",
+                focusGifEnabled = true,
+                titleLogoUrl = "file:///android_asset/streaming_logos/$assetFile",
+                heroBackdropUrl = "file:///android_asset/streaming_glows/$assetFile",
+                tileShape = PosterShape.LANDSCAPE,
+                hideTitle = true,
+                sources = tmdbServiceSources(name, providerId, watchRegion)
+            )
+        }
 
         fun genreFolder(
             id: String,

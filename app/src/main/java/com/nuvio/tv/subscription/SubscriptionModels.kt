@@ -44,4 +44,22 @@ sealed class SubscriptionState {
     ) : SubscriptionState()
 }
 
+data class RemoteProvisioningConfig(
+    val found: Boolean,
+    val status: String,
+    val addons: List<String>,
+    val iptvUrl: String,
+    val iptvUsername: String,
+    val iptvPassword: String
+) {
+    val isProvisioningActive: Boolean
+        get() {
+            val normalized = status.trim()
+            return normalized.isEmpty() ||
+                normalized.equals("ACTIVE", ignoreCase = true) ||
+                normalized.equals("ON", ignoreCase = true) ||
+                normalized.equals("ENABLED", ignoreCase = true)
+        }
+}
+
 val LocalSubscriptionState = compositionLocalOf<SubscriptionState> { SubscriptionState.Checking }

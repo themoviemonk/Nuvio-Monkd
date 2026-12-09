@@ -128,7 +128,19 @@ jobs:
       - name: Build APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleFullRelease --stacktrace -PlivetvTestBuild=${{ inputs.test_build == true }}
+          VERSION_FLAGS=""
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_VER="${GITHUB_REF#refs/tags/v}"
+            BASE_VER="${TAG_VER%%-*}"
+            IFS='.' read -r MAJ MIN PAT <<< "$BASE_VER"
+            MAJ="${MAJ:-1}"; MIN="${MIN:-0}"; PAT="${PAT:-0}"
+            if [[ "$MAJ" =~ ^[0-9]+$ && "$MIN" =~ ^[0-9]+$ && "$PAT" =~ ^[0-9]+$ ]]; then
+              VCODE=$((10000 + 10#$MAJ * 10000 + 10#$MIN * 100 + 10#$PAT))
+              VERSION_FLAGS="-PthemoviemonkVersionName=$TAG_VER -PthemoviemonkVersionCode=$VCODE"
+              echo "Building tagged release versionName=$TAG_VER versionCode=$VCODE"
+            fi
+          fi
+          ./gradlew :app:assembleFullRelease --stacktrace -PlivetvTestBuild=${{ inputs.test_build == true }} $VERSION_FLAGS
 
       - name: Collect APKs
         run: |

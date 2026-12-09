@@ -1638,6 +1638,12 @@ open class MainActivity : ComponentActivity() {
      * sidebar is open.
      */
     private fun handleAppExit() {
+        // When running as the TV's Home launcher, Back must not kill the Home screen.
+        if (this is com.nuvio.tv.launcher.HomeLauncherActivity ||
+            com.nuvio.tv.launcher.HomeLauncherManager.isCurrentlyDefaultLauncher(this)
+        ) {
+            return
+        }
         val confirm = runCatching { profileManager.confirmExitEnabled.value }.getOrDefault(true)
         if (!confirm || confirmExitPressedOnce) {
             finishAffinity()

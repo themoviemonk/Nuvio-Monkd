@@ -73,6 +73,10 @@ fun SideMenuSettingsContent(initialFocusRequester: FocusRequester? = null) {
     val scope = rememberCoroutineScope()
     fun update(t: (LiveTvSettings) -> LiveTvSettings) = scope.launch { prefs.updateSettings(t) }
     var dialog by remember { mutableStateOf<String?>(null) }
+    var launcherModeEnabled by remember { mutableStateOf(com.nuvio.tv.launcher.HomeLauncherManager.isLauncherModeEnabled(context)) }
+    var isDefaultLauncher by remember { mutableStateOf(com.nuvio.tv.launcher.HomeLauncherManager.isCurrentlyDefaultLauncher(context)) }
+    var launchOnBoot by remember { mutableStateOf(com.nuvio.tv.launcher.HomeLauncherManager.isLaunchOnBootEnabled(context)) }
+    var installedApps by remember { mutableStateOf<List<com.nuvio.tv.launcher.InstalledTvApp>>(emptyList()) }
 
     val order = SideMenuPages.order(s.sideMenuOrder)
     val hidden = SideMenuPages.hidden(s.sideMenuHidden)
@@ -197,6 +201,68 @@ fun SideMenuSettingsContent(initialFocusRequester: FocusRequester? = null) {
                     )
                 }
             }
+            item(key = "launcher") {
+                SettingsGroupCard(
+                    title = "TV Launcher",
+                    subtitle = "Use TheMovieMonk as your TV's Home screen or launch it automatically when your TV powers on."
+                ) {
+                    SettingsToggleRow(
+                        title = "Enable TV Launcher Mode",
+                        subtitle = "Registers TheMovieMonk as a Home screen launcher. Turn off anytime to return to your stock TV launcher.",
+                        checked = launcherModeEnabled,
+                        onToggle = {
+                            val next = !launcherModeEnabled
+                            if (com.nuvio.tv.launcher.HomeLauncherManager.setLauncherModeEnabled(context, next)) {
+                                launcherModeEnabled = next
+                                isDefaultLauncher = com.nuvio.tv.launcher.HomeLauncherManager.isCurrentlyDefaultLauncher(context)
+                                LiveTvNotice.show(
+                                    if (next) "TV Launcher mode enabled" else "TV Launcher mode disabled"
+                                )
+                            }
+                        }
+                    )
+                    SettingsActionRow(
+                        title = "Set as Default TV Launcher",
+                        subtitle = if (isDefaultLauncher) {
+                            "TheMovieMonk is currently your TV's default Home screen."
+                        } else {
+                            "Opens your TV's Home App chooser (on Fire TV, shows the Launcher Manager / ADB setup)."
+                        },
+                        value = when {
+                            isDefaultLauncher -> "Active"
+                            launcherModeEnabled -> "Choose"
+                            else -> "Set Now"
+                        },
+                        onClick = {
+                            val opened = com.nuvio.tv.launcher.HomeLauncherManager.openDefaultHomePicker(context)
+                            launcherModeEnabled = com.nuvio.tv.launcher.HomeLauncherManager.isLauncherModeEnabled(context)
+                            isDefaultLauncher = com.nuvio.tv.launcher.HomeLauncherManager.isCurrentlyDefaultLauncher(context)
+                            if (!opened) {
+                                dialog = "launcher_help"
+                            }
+                        }
+                    )
+                    SettingsToggleRow(
+                        title = "Launch Automatically on TV Boot",
+                        subtitle = "Automatically opens TheMovieMonk when your TV or Fire TV restarts.",
+                        checked = launchOnBoot,
+                        onToggle = {
+                            val next = !launchOnBoot
+                            com.nuvio.tv.launcher.HomeLauncherManager.setLaunchOnBootEnabled(context, next)
+                            launchOnBoot = next
+                        }
+                    )
+                    SettingsActionRow(
+                        title = "Open Other TV Apps",
+                        subtitle = "Launch Android TV Settings, Downloader, VPNs, or any other app installed on this TV.",
+                        value = "Apps",
+                        onClick = {
+                            installedApps = com.nuvio.tv.launcher.HomeLauncherManager.loadInstalledTvApps(context)
+                            dialog = "tv_apps"
+                        }
+                    )
+                }
+            }
             item(key = "pages") {
                 SettingsGroupCard(title = "Pages", subtitle = "OK turns a page on or off. The arrows move it up or down the menu. Settings always stays at the bottom.") {
                     order.forEachIndexed { index, id ->
@@ -313,6 +379,45 @@ fun SideMenuSettingsContent(initialFocusRequester: FocusRequester? = null) {
                     )
                 }
                 dialog = null
+            },
+            onDismiss = { dialog = null }
+        )
+        "launcher_help" -> SettingsSingleChoiceDialog(
+            title = "Set Default Launcher on Fire TV / Android TV",
+            subtitle = "This device hides Android's Home App picker (common on Fire OS). TV Launcher Mode is now enabled — you can either turn on \"Launch Automatically on TV Boot\", pick TheMovieMonk inside Launcher Manager, or run via ADB:\n${com.nuvio.tv.launcher.HomeLauncherManager.adbCommand(context)}",
+            width = 560.dp,
+            options = listOf(
+                SettingsPickerOption("settings", "Open Device Settings", "Check Apps / Default Apps on this TV"),
+                SettingsPickerOption("close", "Done", null)
+            ),
+            selectedValue = "close",
+            onOptionSelected = { v ->
+                if (v == "settings") {
+                    com.nuvio.tv.launcher.HomeLauncherManager.openDeviceSettings(context)
+                }
+                dialog = null
+            },
+            onDismiss = { dialog = null }
+        )
+        "tv_apps" -> SettingsSingleChoiceDialog(
+            title = "Installed TV Apps",
+            subtitle = "Select an app to launch",
+            options = buildList {
+                add(SettingsPickerOption("__device_settings__", "Device Settings", "Open Android TV / Fire TV system settings"))
+                installedApps.forEach { app ->
+                    add(SettingsPickerOption(app.packageName, app.label, app.packageName))
+                }
+            },
+            selectedValue = "",
+            onOptionSelected = { pkg ->
+                dialog = null
+                if (pkg == "__device_settings__") {
+                    com.nuvio.tv.launcher.HomeLauncherManager.openDeviceSettings(context)
+                } else {
+                    installedApps.firstOrNull { it.packageName == pkg }?.let { app ->
+                        runCatching { context.startActivity(app.launchIntent) }
+                    }
+                }
             },
             onDismiss = { dialog = null }
         )

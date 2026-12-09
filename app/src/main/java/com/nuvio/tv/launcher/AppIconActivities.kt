@@ -13,3 +13,6 @@ class AppIconRoseGold : MainActivity()
 class AppIconCopper : MainActivity()
 
 class AppIconGraphite : MainActivity()
+
+/** Optional HOME / TV Launcher entry point toggled from Settings -> Menu & Features. */
+class HomeLauncherActivity : MainActivity()

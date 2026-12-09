@@ -60,8 +60,8 @@ class ServerConfigurationStore @Inject constructor(
             .commit()
 
     private fun officialConfiguration() = ServerConfiguration(
-        backendUrl = BuildConfig.SUPABASE_URL.trimEnd('/'),
-        publishableKey = BuildConfig.SUPABASE_ANON_KEY,
+        backendUrl = BuildConfig.SUPABASE_URL.trim().trimEnd('/'),
+        publishableKey = BuildConfig.SUPABASE_ANON_KEY.trim(),
         capabilities = ServerCapabilities(
             emailPasswordAuth = false,
             tvLogin = true,

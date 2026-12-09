@@ -111,6 +111,16 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         LocaleCache.localeTag = tag ?: ""
         // Keep the chosen YouTube content region ready before the first feed request.
         com.nuvio.tv.youtube.YouTubeContentRegion.apply(this)
+        // Keep Fire TV storage tidy: purge stale probe temp files in the background on startup.
+        Thread {
+            runCatching {
+                cacheDir.listFiles()?.forEach { f ->
+                    if (f.isFile && f.name.startsWith("afr_probe_") && f.name.endsWith(".tmp")) {
+                        f.delete()
+                    }
+                }
+            }
+        }.start()
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -200,7 +210,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache").toOkioPath())
-                    .maxSizeBytes(50L * 1024 * 1024)
+                    .maxSizeBytes(35L * 1024 * 1024)
                     .build()
             }
             .crossfade(false)

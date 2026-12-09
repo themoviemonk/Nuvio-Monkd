@@ -105,6 +105,14 @@ class AuthManager @Inject constructor(
 
     init {
         observeSessionStatus()
+        // Safety guard: optional Nuvio cloud auth must NEVER leave the app stuck on a black Loading screen.
+        scope.launch {
+            kotlinx.coroutines.delay(3_000L)
+            if (_authState.value is AuthState.Loading) {
+                Log.w(TAG, "Auth session initialization timed out; falling back to SignedOut")
+                _authState.value = AuthState.SignedOut
+            }
+        }
     }
 
     private fun observeSessionStatus() {
@@ -174,6 +182,9 @@ class AuthManager @Inject constructor(
                                     }
                                     SessionRefreshResult.TRANSIENT_FAILURE -> {
                                         Log.w(TAG, "Session refresh failed transiently; keeping current auth state")
+                                        if (_authState.value is AuthState.Loading) {
+                                            _authState.value = AuthState.SignedOut
+                                        }
                                         finishStartupAuthDiagnostics("failed", "startup_refresh_token_transient_failure", AUTH_ENDPOINT_REFRESH, outcome.error?.authHttpStatus(), outcome.error)
                                     }
                                 }
@@ -201,6 +212,9 @@ class AuthManager @Inject constructor(
                                 "authState" to _authState.value.nameForLog()
                             )
                         )
+                        if (_authState.value is AuthState.Loading) {
+                            _authState.value = AuthState.SignedOut
+                        }
                         finishStartupAuthDiagnostics("failed", "startup_session_status_${status.javaClass.simpleName}")
                     }
                 }

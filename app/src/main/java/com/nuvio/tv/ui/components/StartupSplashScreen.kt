@@ -157,58 +157,62 @@ fun TheMovieMonkIntroSplash(
     }
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        // Brief settle so cold-start Activity inflation doesn't stutter the first audio buffer
-        delay(180L)
+        try {
+            // Brief settle so cold-start Activity inflation doesn't stutter the first audio buffer
+            delay(180L)
 
-        // Prepare & start audio off the main thread so the animation stays 60fps
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val afd = context.resources.openRawResourceFd(R.raw.startup_chime)
-                val mp = android.media.MediaPlayer().apply {
-                    setAudioAttributes(
-                        android.media.AudioAttributes.Builder()
-                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    )
-                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                    afd.close()
-                    setVolume(1f, 1f)
-                    setOnCompletionListener { done ->
-                        playerRef.compareAndSet(done, null)
-                        runCatching { done.release() }
+            // Fire-and-forget audio on IO so HDMI/Dolby audio sink delays on Fire TV Cube can NEVER
+            // stall the logo animation or leave a blank black screen.
+            launch(Dispatchers.IO) {
+                runCatching {
+                    val afd = context.resources.openRawResourceFd(R.raw.startup_chime)
+                    val mp = android.media.MediaPlayer().apply {
+                        setAudioAttributes(
+                            android.media.AudioAttributes.Builder()
+                                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build()
+                        )
+                        setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                        afd.close()
+                        setVolume(1f, 1f)
+                        setOnCompletionListener { done ->
+                            playerRef.compareAndSet(done, null)
+                            runCatching { done.release() }
+                        }
+                        prepare()
+                        start()
                     }
-                    prepare()
-                    start()
+                    playerRef.set(mp)
                 }
-                playerRef.set(mp)
             }
-        }
 
-        // Smooth GPU-only fade & scale reveal (zero layout recompositions)
-        coroutineScope {
-            launch {
-                logoAlpha.animateTo(
-                    targetValue = 1f,
-                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 550)
-                )
-            }
-            launch {
-                logoScale.animateTo(
-                    targetValue = 1.04f,
-                    animationSpec = androidx.compose.animation.core.tween(
-                        durationMillis = 1500,
-                        easing = androidx.compose.animation.core.FastOutSlowInEasing
+            // Smooth GPU-only fade & scale reveal (zero layout recompositions)
+            coroutineScope {
+                launch {
+                    logoAlpha.animateTo(
+                        targetValue = 1f,
+                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 550)
                     )
-                )
+                }
+                launch {
+                    logoScale.animateTo(
+                        targetValue = 1.04f,
+                        animationSpec = androidx.compose.animation.core.tween(
+                            durationMillis = 1500,
+                            easing = androidx.compose.animation.core.FastOutSlowInEasing
+                        )
+                    )
+                }
             }
+            delay(350L)
+            screenAlpha.animateTo(
+                targetValue = 0f,
+                animationSpec = androidx.compose.animation.core.tween(durationMillis = 360)
+            )
+        } finally {
+            onFinished()
         }
-        delay(350L)
-        screenAlpha.animateTo(
-            targetValue = 0f,
-            animationSpec = androidx.compose.animation.core.tween(durationMillis = 360)
-        )
-        onFinished()
     }
 
     Box(

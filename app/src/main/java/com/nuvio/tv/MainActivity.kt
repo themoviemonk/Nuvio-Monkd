@@ -870,7 +870,8 @@ open class MainActivity : ComponentActivity() {
                         authState !is AuthState.Loading
 
                     if (!surfaceContentReady) {
-                        // Still loading auth state; nothing to show yet.
+                        // Show branded checking screen instead of a dead black screen while auth initializes.
+                        com.nuvio.tv.subscription.SubscriptionCheckingScreen()
                     } else if (false) {
                         startupDestination = StartupDestination.Setup
                         AuthQrSignInScreen(

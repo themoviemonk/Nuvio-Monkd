@@ -114,7 +114,7 @@
 
     <div id="codeSection">
       <label for="tvCode">TV Code</label>
-      <input id="tvCode" class="code-input" placeholder="XXXX-XXXX" autocomplete="off" />
+      <input id="tvCode" class="code-input" placeholder="XXX-XXX" autocomplete="off" />
     </div>
 
     <div id="authSection">
@@ -157,17 +157,45 @@
     }
 
     async function approveTv(session) {
-      const code = codeInput.value.trim().toUpperCase();
-      if (!code) {
+      const rawCode = codeInput.value.trim().toUpperCase();
+      const compactCode = rawCode.replace(/[^A-Z0-9]/g, "");
+      if (!compactCode) {
         setStatus("Please enter the code shown on your TV.", "err");
         return;
       }
+
+      const approveBtn = document.getElementById("approveBtn");
+      const signInBtn = document.getElementById("signInBtn");
+      if (approveBtn) approveBtn.disabled = true;
+      if (signInBtn) signInBtn.disabled = true;
       setStatus("Approving TV…");
-      const { error } = await sb.rpc("approve_tv_login_session", { p_code: code });
-      if (error) {
-        setStatus("Could not approve TV: " + error.message, "err");
-      } else {
-        setStatus("TV approved! You can return to your TV now.", "ok");
+
+      try {
+        // V2 device login uses short user codes (e.g. 42E-UYY -> approve_device_login_session).
+        // Legacy TV login uses 32-char hex codes (-> approve_tv_login_session).
+        const isLegacyCode = compactCode.length > 12;
+        const { data, error } = isLegacyCode
+          ? await sb.rpc("approve_tv_login_session", { p_code: rawCode })
+          : await sb.rpc("approve_device_login_session", { p_user_code: rawCode });
+
+        if (error) {
+          setStatus("Could not approve TV: " + error.message, "err");
+          return;
+        }
+
+        const row = Array.isArray(data) ? data[0] : data;
+        if (!row || row.success !== true) {
+          setStatus(row?.message || "Invalid or expired TV code. Refresh the QR on your TV and try again.", "err");
+          return;
+        }
+
+        const deviceSuffix = row.device_name ? ` (${row.device_name})` : "";
+        setStatus(`TV approved${deviceSuffix}! You can return to your TV now.`, "ok");
+      } catch (err) {
+        setStatus("Could not approve TV: " + (err?.message || "Unexpected error"), "err");
+      } finally {
+        if (approveBtn) approveBtn.disabled = false;
+        if (signInBtn) signInBtn.disabled = false;
       }
     }
 

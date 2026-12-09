@@ -2356,6 +2356,7 @@ private fun LegacySidebarButton(
 }
 }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun ModernSidebarScaffold(
     longPressBackHeld: MutableState<Boolean>,
@@ -2391,7 +2392,11 @@ private fun ModernSidebarScaffold(
     val focusManager = LocalFocusManager.current
     val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val contentFocusRequester = remember { FocusRequester() }
+    val sidebarProfileFocusRequester = remember { FocusRequester() }
+    val sidebarNowPlayingFocusRequester = remember { FocusRequester() }
     val drawerItemFocusRequesters = rememberDrawerItemFocusRequesters(drawerItems)
+    val sidebarMusicState by com.nuvio.tv.music.MusicPlayer.state.collectAsState()
+    val hasSidebarNowPlayingItem = sidebarMusicState.song != null
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
 
     var isSidebarExpanded by remember { mutableStateOf(false) }
@@ -2406,7 +2411,13 @@ private fun ModernSidebarScaffold(
     val keepSidebarFocusDuringCollapse =
         isSidebarExpanded || sidebarCollapsePending || pendingContentFocusTransfer
     val hasSidebarProfileItem = showProfileSelector && activeProfileName.isNotEmpty()
-    val sidebarTopBoundaryIndex = if (hasSidebarProfileItem) drawerItems.size else 0
+    val sidebarProfileIndex = drawerItems.size
+    val sidebarNowPlayingIndex = drawerItems.size + 1
+    val sidebarTopBoundaryIndex = when {
+        hasSidebarProfileItem -> sidebarProfileIndex
+        hasSidebarNowPlayingItem -> sidebarNowPlayingIndex
+        else -> 0
+    }
 
     LaunchedEffect(showSidebar) {
         if (!showSidebar) {
@@ -2752,6 +2763,21 @@ private fun ModernSidebarScaffold(
                             Key.DirectionUp -> {
                                 if (focusedDrawerIndex == sidebarTopBoundaryIndex) {
                                     true
+                                } else if (focusedDrawerIndex == sidebarNowPlayingIndex && hasSidebarProfileItem) {
+                                    if (runCatching { sidebarProfileFocusRequester.requestFocus() }.isFailure) {
+                                        focusManager.moveFocus(FocusDirection.Up)
+                                    }
+                                    true
+                                } else if (focusedDrawerIndex == 0 && hasSidebarNowPlayingItem) {
+                                    if (runCatching { sidebarNowPlayingFocusRequester.requestFocus() }.isFailure) {
+                                        focusManager.moveFocus(FocusDirection.Up)
+                                    }
+                                    true
+                                } else if (focusedDrawerIndex == 0 && hasSidebarProfileItem) {
+                                    if (runCatching { sidebarProfileFocusRequester.requestFocus() }.isFailure) {
+                                        focusManager.moveFocus(FocusDirection.Up)
+                                    }
+                                    true
                                 } else if (focusedDrawerIndex in 1..drawerItems.lastIndex) {
                                     // Live TV fork: straight to the item above (across the gap
                                     // above Settings, too).
@@ -2773,10 +2799,20 @@ private fun ModernSidebarScaffold(
                                 if (focusedDrawerIndex == drawerItems.lastIndex) {
                                     // Already at the bottom drawer item — stay put.
                                     true
-                                } else if (focusedDrawerIndex == drawerItems.size && hasSidebarProfileItem) {
-                                    // Profile → first drawer item: skip moveFocus (the
-                                    // Spacer gap causes it to land in content) and
-                                    // request the first drawer item directly.
+                                } else if (focusedDrawerIndex == sidebarProfileIndex && hasSidebarProfileItem) {
+                                    if (hasSidebarNowPlayingItem) {
+                                        if (runCatching { sidebarNowPlayingFocusRequester.requestFocus() }.isFailure) {
+                                            drawerItems.firstOrNull()?.route?.let { route ->
+                                                drawerItemFocusRequesters[route]?.requestFocus()
+                                            }
+                                        }
+                                    } else {
+                                        drawerItems.firstOrNull()?.route?.let { route ->
+                                            drawerItemFocusRequesters[route]?.requestFocus()
+                                        }
+                                    }
+                                    true
+                                } else if (focusedDrawerIndex == sidebarNowPlayingIndex && hasSidebarNowPlayingItem) {
                                     drawerItems.firstOrNull()?.route?.let { route ->
                                         drawerItemFocusRequesters[route]?.requestFocus()
                                     }
@@ -2827,6 +2863,8 @@ private fun ModernSidebarScaffold(
                         sidebarHazeState = sidebarHazeState,
                         panelShape = panelShape,
                         drawerItemFocusRequesters = drawerItemFocusRequesters,
+                        profileFocusRequester = sidebarProfileFocusRequester,
+                        nowPlayingFocusRequester = sidebarNowPlayingFocusRequester,
                         onDrawerItemFocused = { focusedDrawerIndex = it },
                         onDrawerItemClick = click@{ targetRoute ->
                             // Live TV fork: Live TV opens its list; its "‹ Live TV" row goes back.

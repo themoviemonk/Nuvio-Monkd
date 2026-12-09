@@ -61,8 +61,18 @@ object MusicPlayer {
     private val _openNowPlayingNonce = MutableStateFlow(0)
     val openNowPlayingNonce: StateFlow<Int> = _openNowPlayingNonce.asStateFlow()
 
+    @Volatile
+    private var pendingOpenNowPlaying: Boolean = false
+
     fun requestOpenNowPlaying() {
+        pendingOpenNowPlaying = true
         _openNowPlayingNonce.update { it + 1 }
+    }
+
+    fun consumeOpenNowPlayingRequest(): Boolean {
+        if (!pendingOpenNowPlaying) return false
+        pendingOpenNowPlaying = false
+        return true
     }
 
     data class State(

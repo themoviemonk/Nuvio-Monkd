@@ -123,13 +123,9 @@ fun MusicScreen(
     val scope = rememberCoroutineScope()
     var showNowPlaying by remember { mutableStateOf(false) }
     val openNowPlayingNonce by MusicPlayer.openNowPlayingNonce.collectAsState()
-    var lastHandledNowPlayingNonce by remember { mutableStateOf(openNowPlayingNonce) }
     LaunchedEffect(openNowPlayingNonce) {
-        if (openNowPlayingNonce > lastHandledNowPlayingNonce) {
-            lastHandledNowPlayingNonce = openNowPlayingNonce
-            if (MusicPlayer.state.value.song != null) {
-                showNowPlaying = true
-            }
+        if (MusicPlayer.consumeOpenNowPlayingRequest() && MusicPlayer.state.value.song != null) {
+            showNowPlaying = true
         }
     }
     var musicVideo by remember { mutableStateOf<MusicVideoRequest?>(null) }

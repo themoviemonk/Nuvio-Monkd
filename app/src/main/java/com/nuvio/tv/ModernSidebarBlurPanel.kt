@@ -95,6 +95,8 @@ internal fun ModernSidebarBlurPanel(
     sidebarHazeState: HazeState,
     panelShape: RoundedCornerShape,
     drawerItemFocusRequesters: Map<String, FocusRequester>,
+    profileFocusRequester: FocusRequester,
+    nowPlayingFocusRequester: FocusRequester,
     onDrawerItemFocused: (Int) -> Unit,
     onDrawerItemClick: (String) -> Unit,
     activeProfileName: String,
@@ -179,7 +181,9 @@ internal fun ModernSidebarBlurPanel(
                         if (focused) onDrawerItemFocused(drawerItems.size)
                     },
                     onClick = onSwitchProfile,
-                    modifier = Modifier.fillMaxWidth(0.92f)
+                    modifier = Modifier
+                        .fillMaxWidth(0.92f)
+                        .focusRequester(profileFocusRequester)
                 )
             }
         } else {
@@ -210,6 +214,9 @@ internal fun ModernSidebarBlurPanel(
                 isPlaying = musicState.isPlaying,
                 focusEnabled = keepSidebarFocusDuringCollapse,
                 labelAlpha = sidebarLabelAlpha,
+                onFocusChanged = { focused ->
+                    if (focused) onDrawerItemFocused(drawerItems.size + 1)
+                },
                 onClick = {
                     com.nuvio.tv.music.MusicPlayer.requestOpenNowPlaying()
                     onDrawerItemClick(com.nuvio.tv.ui.navigation.Screen.Music.route)
@@ -217,6 +224,7 @@ internal fun ModernSidebarBlurPanel(
                 modifier = Modifier
                     .fillMaxWidth(0.92f)
                     .align(Alignment.CenterHorizontally)
+                    .focusRequester(nowPlayingFocusRequester)
             )
             Spacer(modifier = Modifier.height(10.dp))
         } else {
@@ -560,6 +568,7 @@ private fun SidebarNowPlayingCard(
     isPlaying: Boolean,
     focusEnabled: Boolean,
     labelAlpha: Float,
+    onFocusChanged: (Boolean) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -573,7 +582,10 @@ private fun SidebarNowPlayingCard(
         onClick = onClick,
         modifier = modifier
             .graphicsLayer { alpha = labelAlpha }
-            .onFocusChanged { isFocused = it.hasFocus }
+            .onFocusChanged {
+                isFocused = it.hasFocus
+                onFocusChanged(it.hasFocus)
+            }
             .focusProperties { canFocus = focusEnabled },
         colors = CardDefaults.colors(
             containerColor = containerColor,

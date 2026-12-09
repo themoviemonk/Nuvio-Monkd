@@ -38,6 +38,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import javax.inject.Singleton
 import kotlin.time.Duration.Companion.seconds
 
@@ -59,74 +60,92 @@ object SupabaseModule {
     ): SupabaseClient = runBlocking(Dispatchers.IO) {
         val userAgent = "NuvioTV/${BuildConfig.VERSION_NAME.ifBlank { "dev" }}"
         val rateLimitCoordinator = BackendRateLimitCoordinator()
-        lateinit var client: SupabaseClient
-        client = createSupabaseClient(
-            supabaseUrl = serverConfiguration.backendUrl,
-            supabaseKey = serverConfiguration.publishableKey
-        ) {
-            httpConfig {
-                install(BackendRateLimitPlugin) {
-                    coordinator = rateLimitCoordinator
-                }
-                install(HttpRequestRetry) {
-                    retryIf(maxRetries = 1) { request, response ->
-                        isSafeBackendRetryRequest(
-                            method = request.method.value,
-                            encodedPath = request.url.encodedPath
-                        ) && isRetryableBackendResponse(response.status.value)
+        val safeUrl = serverConfiguration.backendUrl.trim().trimEnd('/')
+        val safeKey = serverConfiguration.publishableKey.trim()
+        val hasValidUrl = safeUrl.startsWith("https://", ignoreCase = true) ||
+            safeUrl.startsWith("http://", ignoreCase = true)
+        val effectiveUrl = if (hasValidUrl) safeUrl else ""
+        val effectiveKey = if (hasValidUrl) safeKey else ""
+
+        fun buildClient(url: String, key: String): SupabaseClient {
+            lateinit var client: SupabaseClient
+            client = createSupabaseClient(
+                supabaseUrl = url,
+                supabaseKey = key
+            ) {
+                httpConfig {
+                    install(BackendRateLimitPlugin) {
+                        coordinator = rateLimitCoordinator
                     }
-                    delayMillis(respectRetryAfterHeader = false) { retryCount ->
-                        val retryResponse = response
-                        if (retryResponse != null && isRetryableBackendResponse(retryResponse.status.value)) {
-                            backendRetryDelayMillis(
-                                retryCount = retryCount,
-                                retryAfterHeader = retryResponse.headers[HttpHeaders.RetryAfter]
-                            )
-                        } else {
-                            0L
+                    install(HttpRequestRetry) {
+                        retryIf(maxRetries = 1) { request, response ->
+                            isSafeBackendRetryRequest(
+                                method = request.method.value,
+                                encodedPath = request.url.encodedPath
+                            ) && isRetryableBackendResponse(response.status.value)
+                        }
+                        delayMillis(respectRetryAfterHeader = false) { retryCount ->
+                            val retryResponse = response
+                            if (retryResponse != null && isRetryableBackendResponse(retryResponse.status.value)) {
+                                backendRetryDelayMillis(
+                                    retryCount = retryCount,
+                                    retryAfterHeader = retryResponse.headers[HttpHeaders.RetryAfter]
+                                )
+                            } else {
+                                0L
+                            }
+                        }
+                    }
+                    defaultRequest {
+                        headers.append(HttpHeaders.UserAgent, userAgent)
+                    }
+                    install(WebSockets) {
+                        contentConverter = KotlinxWebsocketSerializationConverter(supabaseJson)
+                    }
+                    HttpResponseValidator {
+                        validateResponse { response ->
+                            val requestUrl = response.request.url
+                            if (
+                                shouldRetryAuthRefreshResponse(
+                                    statusCode = response.status.value,
+                                    path = requestUrl.encodedPath,
+                                    grantType = requestUrl.parameters.get("grant_type"),
+                                    server = response.headers[HttpHeaders.Server],
+                                    cloudflareRay = response.headers["CF-Ray"]
+                                )
+                            ) {
+                                throw TransientAuthRefreshException(response.status.value)
+                            }
                         }
                     }
                 }
-                defaultRequest {
-                    headers.append(HttpHeaders.UserAgent, userAgent)
+                install(Auth) {
+                    alwaysAutoRefresh = true
+                    autoLoadFromStorage = true
+                    autoSaveToStorage = true
+                    enableLifecycleCallbacks = false
                 }
-                install(WebSockets) {
-                    contentConverter = KotlinxWebsocketSerializationConverter(supabaseJson)
-                }
-                HttpResponseValidator {
-                    validateResponse { response ->
-                        val requestUrl = response.request.url
-                        if (
-                            shouldRetryAuthRefreshResponse(
-                                statusCode = response.status.value,
-                                path = requestUrl.encodedPath,
-                                grantType = requestUrl.parameters.get("grant_type"),
-                                server = response.headers[HttpHeaders.Server],
-                                cloudflareRay = response.headers["CF-Ray"]
-                            )
-                        ) {
-                            throw TransientAuthRefreshException(response.status.value)
-                        }
+                install(Postgrest)
+                install(Storage)
+                install(Realtime) {
+                    customUrl = realtimeUrl(url)
+                    reconnectDelay = 3.seconds
+                    websocketFactory = RealtimeSocketFactory { wsUrl ->
+                        KtorRealtimeWebsocketFactory(client.httpClient.httpClient).create(wsUrl)
                     }
                 }
             }
-            install(Auth) {
-                alwaysAutoRefresh = true
-                autoLoadFromStorage = true
-                autoSaveToStorage = true
-                enableLifecycleCallbacks = false
-            }
-            install(Postgrest)
-            install(Storage)
-            install(Realtime) {
-                customUrl = realtimeUrl(serverConfiguration.backendUrl)
-                reconnectDelay = 3.seconds
-                websocketFactory = RealtimeSocketFactory { url ->
-                    KtorRealtimeWebsocketFactory(client.httpClient.httpClient).create(url)
-                }
-            }
+            return client
         }
-        client
+
+        try {
+            withTimeout(4_000L) {
+                buildClient(effectiveUrl, effectiveKey)
+            }
+        } catch (t: Throwable) {
+            android.util.Log.e("SupabaseModule", "Supabase init failed; falling back to offline client", t)
+            buildClient("", "")
+        }
     }
 
 

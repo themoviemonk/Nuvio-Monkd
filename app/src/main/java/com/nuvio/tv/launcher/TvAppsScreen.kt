@@ -4,9 +4,12 @@ package com.nuvio.tv.launcher
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
 import android.graphics.drawable.Drawable
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,16 +19,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
@@ -43,6 +46,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -58,6 +63,7 @@ import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.Glow
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.nuvio.tv.LocalOpenSidebar
@@ -65,14 +71,17 @@ import com.nuvio.tv.ui.components.LoadingIndicator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val MonkOrange = Color(0xFFF24E1E)
-private val MonkCardBg = Color(0xFF141416)
-private val MonkCardFocusedBg = Color(0xFF23130D)
-private val MonkBorder = Color(0xFF28282E)
+private val PillSurface = Color(0xFF17171B)
+private val PillFocusedSurface = Color(0xFF282830)
+private val PillBorder = Color.White.copy(alpha = 0.10f)
+private val PillFocusedBorder = Color.White.copy(alpha = 0.90f)
+private val DefaultCardTint = Color(0xFF263042)
 
 private data class RenderedTvApp(
     val app: InstalledTvApp,
-    val iconBitmap: ImageBitmap?
+    val bannerBitmap: ImageBitmap?,
+    val iconBitmap: ImageBitmap?,
+    val accentColor: Color
 )
 
 @Composable
@@ -81,6 +90,7 @@ fun TvAppsScreen() {
     val openSidebar = LocalOpenSidebar.current
     var apps by remember { mutableStateOf<List<RenderedTvApp>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
+    val firstAppFocus = remember { FocusRequester() }
     val firstShortcutFocus = remember { FocusRequester() }
 
     BackHandler {
@@ -90,82 +100,96 @@ fun TvAppsScreen() {
     LaunchedEffect(Unit) {
         val loaded = withContext(Dispatchers.IO) {
             HomeLauncherManager.loadInstalledTvApps(context).map { app ->
+                val bannerRaw = app.banner?.toBitmapBounded(maxWidth = 320, maxHeight = 180)
+                val iconRaw = if (bannerRaw == null) {
+                    app.icon?.toBitmapBounded(maxWidth = 128, maxHeight = 128)
+                } else {
+                    null
+                }
+                val accent = (bannerRaw ?: iconRaw)?.extractDominantAccent() ?: DefaultCardTint
                 RenderedTvApp(
                     app = app,
-                    iconBitmap = app.icon?.toSafeImageBitmap(96)
+                    bannerBitmap = bannerRaw?.asImageBitmap(),
+                    iconBitmap = iconRaw?.asImageBitmap(),
+                    accentColor = accent
                 )
             }
         }
         apps = loaded
         isLoading = false
-        runCatching { firstShortcutFocus.requestFocus() }
+        runCatching {
+            if (loaded.isNotEmpty()) {
+                firstAppFocus.requestFocus()
+            } else {
+                firstShortcutFocus.requestFocus()
+            }
+        }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .padding(start = 72.dp, end = 48.dp, top = 28.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+            .padding(start = 76.dp, end = 52.dp, top = 28.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        Text(
-            text = "Apps & System",
-            color = Color.White,
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Bold
-        )
-
-        // Quick shortcuts to Fire TV / Android TV system settings
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(vertical = 2.dp)
+        // Header + compact Apple TV glass system pills on a single clean row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            item(key = "sys_settings") {
-                SystemShortcutPill(
-                    label = "System Settings",
-                    icon = Icons.Default.Settings,
-                    modifier = Modifier.focusRequester(firstShortcutFocus),
-                    onClick = { HomeLauncherManager.openDeviceSettings(context) }
-                )
-            }
-            item(key = "sys_wifi") {
-                SystemShortcutPill(
-                    label = "Wi-Fi & Network",
-                    icon = Icons.Default.Wifi,
-                    onClick = {
-                        HomeLauncherManager.openSettingsAction(context, Settings.ACTION_WIFI_SETTINGS)
-                    }
-                )
-            }
-            item(key = "sys_display") {
-                SystemShortcutPill(
-                    label = "Display & Sound",
-                    icon = Icons.Default.Tv,
-                    onClick = {
-                        HomeLauncherManager.openSettingsAction(context, Settings.ACTION_DISPLAY_SETTINGS)
-                    }
-                )
-            }
-            item(key = "sys_manage_apps") {
-                SystemShortcutPill(
-                    label = "Manage Apps",
-                    icon = Icons.Default.Apps,
-                    onClick = {
-                        HomeLauncherManager.openSettingsAction(
-                            context,
-                            Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS
-                        )
-                    }
-                )
+            Text(
+                text = "Apps",
+                color = Color.White,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+            ) {
+                item(key = "sys_settings") {
+                    SystemShortcutPill(
+                        label = "Settings",
+                        icon = Icons.Default.Settings,
+                        modifier = Modifier.focusRequester(firstShortcutFocus),
+                        onClick = { HomeLauncherManager.openDeviceSettings(context) }
+                    )
+                }
+                item(key = "sys_wifi") {
+                    SystemShortcutPill(
+                        label = "Wi-Fi",
+                        icon = Icons.Default.Wifi,
+                        onClick = {
+                            HomeLauncherManager.openSettingsAction(context, Settings.ACTION_WIFI_SETTINGS)
+                        }
+                    )
+                }
+                item(key = "sys_display") {
+                    SystemShortcutPill(
+                        label = "Display & Sound",
+                        icon = Icons.Default.Tv,
+                        onClick = {
+                            HomeLauncherManager.openSettingsAction(context, Settings.ACTION_DISPLAY_SETTINGS)
+                        }
+                    )
+                }
+                item(key = "sys_manage_apps") {
+                    SystemShortcutPill(
+                        label = "Manage Apps",
+                        icon = Icons.Default.Apps,
+                        onClick = {
+                            HomeLauncherManager.openSettingsAction(
+                                context,
+                                Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS
+                            )
+                        }
+                    )
+                }
             }
         }
-
-        Text(
-            text = "Installed TV Apps",
-            color = Color.White.copy(alpha = 0.72f),
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold
-        )
 
         if (isLoading) {
             Box(
@@ -191,17 +215,30 @@ fun TvAppsScreen() {
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 152.dp),
+                columns = GridCells.Adaptive(minSize = 180.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                contentPadding = PaddingValues(bottom = 28.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                contentPadding = PaddingValues(
+                    start = 6.dp,
+                    end = 6.dp,
+                    top = 8.dp,
+                    bottom = 32.dp
+                ),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp)
             ) {
-                items(items = apps, key = { it.app.packageName }) { item ->
-                    TvAppTile(
+                itemsIndexed(
+                    items = apps,
+                    key = { _, item -> item.app.packageName }
+                ) { index, item ->
+                    AppleTvAppCard(
                         item = item,
+                        modifier = if (index == 0) {
+                            Modifier.focusRequester(firstAppFocus)
+                        } else {
+                            Modifier
+                        },
                         onClick = {
                             runCatching { context.startActivity(item.app.launchIntent) }
                         }
@@ -219,120 +256,266 @@ private fun SystemShortcutPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(50)
     Card(
         onClick = onClick,
-        modifier = modifier.height(50.dp),
+        modifier = modifier.height(40.dp),
         shape = CardDefaults.shape(shape = shape),
         colors = CardDefaults.colors(
-            containerColor = MonkCardBg,
-            focusedContainerColor = MonkCardFocusedBg
+            containerColor = PillSurface,
+            focusedContainerColor = PillFocusedSurface
         ),
         border = CardDefaults.border(
-            border = Border(BorderStroke(1.dp, MonkBorder), shape = shape),
-            focusedBorder = Border(BorderStroke(2.dp, MonkOrange), shape = shape)
+            border = Border(BorderStroke(1.dp, PillBorder), shape = shape),
+            focusedBorder = Border(BorderStroke(1.75.dp, PillFocusedBorder), shape = shape)
         ),
-        scale = CardDefaults.scale(focusedScale = 1.04f)
+        scale = CardDefaults.scale(focusedScale = 1.05f)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 18.dp),
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = MonkOrange,
-                modifier = Modifier.size(20.dp)
+                tint = Color.White.copy(alpha = 0.88f),
+                modifier = Modifier.size(16.dp)
             )
             Text(
                 text = label,
                 color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1
             )
         }
     }
 }
 
+/**
+ * Clean Apple TV / Monet-style 16:9 rounded-rectangular app tile:
+ * - Uses full-bleed Android TV banners when the app provides one.
+ * - For apps with only a square icon, renders a Monet tonal gradient card derived
+ *   from the icon's own brand color with the icon centered cleanly inside.
+ * - Places the app label neatly below the card so the tile itself stays uncluttered.
+ */
 @Composable
-private fun TvAppTile(
+private fun AppleTvAppCard(
     item: RenderedTvApp,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(16.dp)
-    Card(
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(126.dp),
-        shape = CardDefaults.shape(shape = shape),
-        colors = CardDefaults.colors(
-            containerColor = MonkCardBg,
-            focusedContainerColor = MonkCardFocusedBg
-        ),
-        border = CardDefaults.border(
-            border = Border(BorderStroke(1.dp, MonkBorder), shape = shape),
-            focusedBorder = Border(BorderStroke(2.dp, MonkOrange), shape = shape)
-        ),
-        scale = CardDefaults.scale(focusedScale = 1.05f)
+    var isFocused by remember { mutableStateOf(false) }
+    val cardShape = RoundedCornerShape(18.dp)
+    val labelColor by animateColorAsState(
+        targetValue = if (isFocused) Color.White else Color.White.copy(alpha = 0.68f),
+        animationSpec = tween(durationMillis = 150),
+        label = "appCardLabelColor"
+    )
+    val darkSurface = remember(item.accentColor) {
+        Color(
+            red = (item.accentColor.red * 0.28f).coerceIn(0.05f, 0.26f),
+            green = (item.accentColor.green * 0.28f).coerceIn(0.05f, 0.26f),
+            blue = (item.accentColor.blue * 0.28f).coerceIn(0.06f, 0.28f),
+            alpha = 1f
+        )
+    }
+    val brightSurface = remember(item.accentColor) {
+        Color(
+            red = (item.accentColor.red * 0.62f).coerceIn(0.12f, 0.58f),
+            green = (item.accentColor.green * 0.62f).coerceIn(0.12f, 0.58f),
+            blue = (item.accentColor.blue * 0.62f).coerceIn(0.14f, 0.62f),
+            alpha = 1f
+        )
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            if (item.iconBitmap != null) {
-                Image(
-                    bitmap = item.iconBitmap,
-                    contentDescription = item.app.label,
-                    modifier = Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(12.dp)),
-                    contentScale = ContentScale.Fit
+        Card(
+            onClick = onClick,
+            modifier = modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .onFocusChanged { isFocused = it.isFocused },
+            shape = CardDefaults.shape(shape = cardShape),
+            colors = CardDefaults.colors(
+                containerColor = darkSurface,
+                focusedContainerColor = darkSurface
+            ),
+            border = CardDefaults.border(
+                border = Border(
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                    shape = cardShape
+                ),
+                focusedBorder = Border(
+                    border = BorderStroke(2.5.dp, Color.White.copy(alpha = 0.95f)),
+                    shape = cardShape
                 )
-            } else {
+            ),
+            glow = CardDefaults.glow(
+                focusedGlow = Glow(
+                    elevationColor = item.accentColor.copy(alpha = 0.55f),
+                    elevation = 16.dp
+                )
+            ),
+            scale = CardDefaults.scale(focusedScale = 1.07f)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (item.bannerBitmap != null) {
+                    Image(
+                        bitmap = item.bannerBitmap,
+                        contentDescription = item.app.label,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    // Monet-style tonal surface gradient extracted from the app's own icon
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(brightSurface, darkSurface)
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (item.iconBitmap != null) {
+                            Image(
+                                bitmap = item.iconBitmap,
+                                contentDescription = item.app.label,
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(14.dp)),
+                                contentScale = ContentScale.Fit
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.White.copy(alpha = 0.10f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Apps,
+                                    contentDescription = item.app.label,
+                                    tint = Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Subtle Apple TV top glass highlight sheen
                 Box(
                     modifier = Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF222228)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Apps,
-                        contentDescription = item.app.label,
-                        tint = MonkOrange,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0f to Color.White.copy(alpha = if (isFocused) 0.16f else 0.08f),
+                                    0.42f to Color.Transparent,
+                                    1f to Color.Black.copy(alpha = 0.12f)
+                                )
+                            )
+                        )
+                )
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = item.app.label,
-                color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = item.app.label,
+            color = labelColor,
+            fontSize = 13.sp,
+            fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+        )
     }
 }
 
-private fun Drawable.toSafeImageBitmap(sizePx: Int): ImageBitmap? = runCatching {
-    val w = intrinsicWidth.takeIf { it > 0 }?.coerceAtMost(sizePx * 2) ?: sizePx
-    val h = intrinsicHeight.takeIf { it > 0 }?.coerceAtMost(sizePx * 2) ?: sizePx
-    val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+private fun Drawable.toBitmapBounded(maxWidth: Int, maxHeight: Int): Bitmap? = runCatching {
+    val rawW = intrinsicWidth.takeIf { it > 0 } ?: maxWidth
+    val rawH = intrinsicHeight.takeIf { it > 0 } ?: maxHeight
+    val scale = minOf(maxWidth.toFloat() / rawW.toFloat(), maxHeight.toFloat() / rawH.toFloat(), 1f)
+    val targetW = (rawW * scale).toInt().coerceAtLeast(1)
+    val targetH = (rawH * scale).toInt().coerceAtLeast(1)
+    val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    setBounds(0, 0, canvas.width, canvas.height)
+    setBounds(0, 0, targetW, targetH)
     draw(canvas)
-    bitmap.asImageBitmap()
+    bitmap
 }.getOrNull()
+
+/**
+ * Lightweight brand-color sampler for Monet-style card gradients and focus glow.
+ * Samples an 8x8 grid of pixels on IO so it takes < 0.2ms per app and needs zero extra libraries.
+ */
+private fun Bitmap.extractDominantAccent(): Color {
+    val stepX = (width / 8).coerceAtLeast(1)
+    val stepY = (height / 8).coerceAtLeast(1)
+    var rSum = 0L
+    var gSum = 0L
+    var bSum = 0L
+    var count = 0L
+    var fallbackR = 0L
+    var fallbackG = 0L
+    var fallbackB = 0L
+    var fallbackCount = 0L
+    val hsv = FloatArray(3)
+
+    var y = stepY / 2
+    while (y < height) {
+        var x = stepX / 2
+        while (x < width) {
+            val pixel = getPixel(x, y)
+            val a = AndroidColor.alpha(pixel)
+            if (a >= 140) {
+                val r = AndroidColor.red(pixel)
+                val g = AndroidColor.green(pixel)
+                val b = AndroidColor.blue(pixel)
+                fallbackR += r
+                fallbackG += g
+                fallbackB += b
+                fallbackCount++
+                AndroidColor.RGBToHSV(r, g, b, hsv)
+                // Prefer colorful, non-black/non-white brand pixels for rich Monet tinting
+                if (hsv[1] >= 0.22f && hsv[2] in 0.18f..0.95f) {
+                    rSum += r
+                    gSum += g
+                    bSum += b
+                    count++
+                }
+            }
+            x += stepX
+        }
+        y += stepY
+    }
+
+    return when {
+        count > 0L -> Color(
+            red = (rSum / count).toInt().coerceIn(0, 255),
+            green = (gSum / count).toInt().coerceIn(0, 255),
+            blue = (bSum / count).toInt().coerceIn(0, 255)
+        )
+        fallbackCount > 0L -> Color(
+            red = (fallbackR / fallbackCount).toInt().coerceIn(36, 200),
+            green = (fallbackG / fallbackCount).toInt().coerceIn(36, 200),
+            blue = (fallbackB / fallbackCount).toInt().coerceIn(42, 210)
+        )
+        else -> DefaultCardTint
+    }
+}

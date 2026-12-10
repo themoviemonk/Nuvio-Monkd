@@ -65,11 +65,29 @@ class TrailerPlayerPool @Inject constructor(
         private const val TAG = "TrailerPlayerPool"
 
         // A trailer plays on top of the home UI and its image caches, so it gets a small byte cap
-        // rather than Media3's default (~144 MB for video + audio). Low-RAM sticks get the smallest.
-        private const val LOW_RAM_TRAILER_BUFFER_MB = 48
-        private const val TRAILER_BUFFER_MB = 100
+        // rather than Media3's default (~144 MB for video + audio). Low-RAM sticks (<=2 GB) get
+        // a tight 18 MB cap so TextureView + codec memory never starves older Fire TV devices.
+        private const val LOW_RAM_TRAILER_BUFFER_MB = 18
+        private const val TRAILER_BUFFER_MB = 64
         private const val HANDOFF_TIMEOUT_MS = 5_000L
+        private const val LOW_RAM_IDLE_YIELD_MS = 45_000L
+
+        @Volatile
+        private var activeInstance: TrailerPlayerPool? = null
+
+        /** Releases the trailer ExoPlayer on memory pressure without lazily creating the pool. */
+        fun yieldIfAllocated() {
+            val pool = activeInstance ?: return
+            pool.mainScope.launch {
+                if (pool._player != null && !pool._isTrailerPlaying.value) {
+                    pool.yield()
+                }
+            }
+        }
     }
+
+    private val isConstrainedRam: Boolean =
+        MemoryBudget.isLowRamTier || TrailerVideoPolicy.isConstrainedRamDevice(context)
 
     private var _player: ExoPlayer? = null
     private var owner: Any? = null
@@ -78,6 +96,7 @@ class TrailerPlayerPool @Inject constructor(
     private var ownerBounds: Rect? = null
     private var pendingHandoff: TrailerHandoff? = null
     private var handoffTimeoutJob: Job? = null
+    private var idleYieldJob: Job? = null
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val yielded = AtomicBoolean(false)
     private val released = AtomicBoolean(false)
@@ -105,6 +124,7 @@ class TrailerPlayerPool @Inject constructor(
 
     // Kept current so a player rebuilt after [yield] picks up buffer changes made since launch.
     init {
+        activeInstance = this
         settingsScope.launch {
             runCatching {
                 trailerSettingsDataStore.settings.collect {
@@ -149,6 +169,8 @@ class TrailerPlayerPool @Inject constructor(
      */
     fun acquire(): ExoPlayer? {
         if (released.get()) return null
+        idleYieldJob?.cancel()
+        idleYieldJob = null
         if (yielded.get()) {
             // Reclaim was not called yet but someone wants the player — rebuild.
             reclaim()
@@ -163,7 +185,10 @@ class TrailerPlayerPool @Inject constructor(
 
     // Caps HLS variants; adaptive YouTube streams are already capped by the extractor.
     private fun applyVideoSizeCap(player: ExoPlayer) {
-        val maxHeight = TrailerVideoPolicy.maxTrailerVideoHeight(cachedAllow4k)
+        val maxHeight = TrailerVideoPolicy.maxTrailerVideoHeight(
+            allow4k = cachedAllow4k,
+            lowRamDevice = isConstrainedRam
+        )
         if (appliedMaxHeight == maxHeight) return
         val maxWidth = if (maxHeight == Int.MAX_VALUE) Int.MAX_VALUE else maxHeight * 16 / 9
         player.trackSelectionParameters = player.trackSelectionParameters
@@ -189,6 +214,19 @@ class TrailerPlayerPool @Inject constructor(
             }
         }
         _isTrailerPlaying.value = false
+        scheduleIdleYieldIfConstrained()
+    }
+
+    private fun scheduleIdleYieldIfConstrained() {
+        if (!isConstrainedRam || _player == null) return
+        idleYieldJob?.cancel()
+        idleYieldJob = mainScope.launch {
+            delay(LOW_RAM_IDLE_YIELD_MS)
+            if (owner == null && !_isTrailerPlaying.value && pendingHandoff == null && _player != null) {
+                Log.d(TAG, "Auto-yielding idle trailer player on constrained-RAM device")
+                yield()
+            }
+        }
     }
 
     fun stopIfOwner(token: Any) {
@@ -284,6 +322,8 @@ class TrailerPlayerPool @Inject constructor(
      * The ExoPlayer instance is released here; [reclaim] will create a fresh one.
      */
     fun yield() {
+        idleYieldJob?.cancel()
+        idleYieldJob = null
         if (yielded.compareAndSet(false, true)) {
             Log.d(TAG, "Yielding trailer player for detail playback")
             _isTrailerPlaying.value = false
@@ -335,10 +375,10 @@ class TrailerPlayerPool @Inject constructor(
         )
         val loadControlBuilder = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 30_000,
-                /* maxBufferMs = */ 120_000,
-                /* bufferForPlaybackMs = */ 5_000,
-                /* bufferForPlaybackAfterRebufferMs = */ 10_000
+                /* minBufferMs = */ if (isConstrainedRam) 10_000 else 15_000,
+                /* maxBufferMs = */ if (isConstrainedRam) 30_000 else 45_000,
+                /* bufferForPlaybackMs = */ if (isConstrainedRam) 2_000 else 3_000,
+                /* bufferForPlaybackAfterRebufferMs = */ if (isConstrainedRam) 4_000 else 5_000
             )
             .setTargetBufferBytes(targetBufferMb * 1024 * 1024)
             // The byte cap must hold even before minBufferMs is reached, or a high-bitrate
@@ -359,7 +399,7 @@ class TrailerPlayerPool @Inject constructor(
                 buildUponParameters()
                     .setMaxVideoSizeSd()
                     .clearVideoSizeConstraints()
-                    .setForceHighestSupportedBitrate(true)
+                    .setForceHighestSupportedBitrate(!isConstrainedRam)
                     .setMaxVideoSize(Integer.MAX_VALUE, Integer.MAX_VALUE)
             )
         }
@@ -385,7 +425,7 @@ class TrailerPlayerPool @Inject constructor(
             .setTrackSelector(trackSelector)
             .setBandwidthMeter(
                 DefaultBandwidthMeter.Builder(context)
-                    .setInitialBitrateEstimate(50_000_000L) // 50 Mbps – force highest HLS variant from start
+                    .setInitialBitrateEstimate(if (isConstrainedRam) 6_000_000L else 50_000_000L)
                     .build()
             )
             .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
@@ -402,7 +442,7 @@ class TrailerPlayerPool @Inject constructor(
 
     /** Trailer cap for this device tier, lowered further when the user set a smaller Target Buffer Size. */
     private fun trailerTargetBufferMb(settings: PlayerSettings?): Int {
-        val tierCapMb = if (MemoryBudget.isLowRamTier) LOW_RAM_TRAILER_BUFFER_MB else TRAILER_BUFFER_MB
+        val tierCapMb = if (isConstrainedRam) LOW_RAM_TRAILER_BUFFER_MB else TRAILER_BUFFER_MB
         val userTargetMb = settings
             ?.takeIf { it.bufferEngineEnabled && !it.bufferBudgetManaged }
             ?.let { MemoryBudget.effectiveBufferMb(it.bufferSettings.targetBufferSizeMb) }

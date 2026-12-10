@@ -463,12 +463,15 @@ open class MainActivity : ComponentActivity() {
                     }
             }
         }
-        // Live TV fork: scheduled recordings (sets their alarms; series look for new airings).
-        runCatching { liveTvRecordingScheduler.start() }
-        // Live TV fork: the Calendar (your shows' new episodes, for Home and the Calendar page).
-        runCatching {
-            com.nuvio.tv.livetv.calendar.CalendarHomeFeed.init(this)
-            calendarRepository.start()
+        // Live TV fork: defer non-urgent scheduler & calendar startup until Home has drawn its
+        // first frame so older 1-2 GB boxes keep the main thread free for splash + Home launch.
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            com.nuvio.tv.livetv.startup.AppSettled.awaitDrawn(maxWaitMs = 4_000L)
+            runCatching { liveTvRecordingScheduler.start() }
+            runCatching {
+                com.nuvio.tv.livetv.calendar.CalendarHomeFeed.init(this@MainActivity)
+                calendarRepository.start()
+            }
         }
         isFirstResumeAfterCreate = true
         window?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
@@ -845,6 +848,7 @@ open class MainActivity : ComponentActivity() {
                     // Wrap everything in a Box. This prevents any black flash between
                     // profile selection and the home content
                     Box(modifier = Modifier.fillMaxSize()) {
+                    var activeContentSplashHolding by remember { mutableStateOf(true) }
 
                     when (val subState = subscriptionState) {
                         is com.nuvio.tv.subscription.SubscriptionState.Checking -> {
@@ -1534,12 +1538,19 @@ open class MainActivity : ComponentActivity() {
                         complete = startupLoadingState.complete,
                         destination = startupDestination
                     )
+                    LaunchedEffect(showSplash) {
+                        activeContentSplashHolding = showSplash
+                    }
+                    // On cold boot (startupSession == 0), TheMovieMonkIntroSplash acts as the
+                    // single unified splash screen — only show StartupSplashScreen when switching
+                    // profiles mid-session so there is never a second splash jump.
+                    val showProfileSwitchSplash = showSplash && !showBrandIntro && startupSession > 0
                     val animatedSplashAlpha by animateFloatAsState(
-                        targetValue = if (showSplash) 1f else 0f,
-                        animationSpec = tween(if (showSplash) 0 else 400),
+                        targetValue = if (showProfileSwitchSplash) 1f else 0f,
+                        animationSpec = tween(if (showProfileSwitchSplash) 0 else 400),
                         label = "startupSplashAlpha"
                     )
-                    val splashAlpha = if (showSplash) 1f else animatedSplashAlpha
+                    val splashAlpha = if (showProfileSwitchSplash) 1f else animatedSplashAlpha
                     LaunchedEffect(splashAlpha, startupDestination) {
                         if (splashAlpha == 0f && startupDestination != StartupDestination.ProfileSelection) {
                             focusedSplashColor = null
@@ -1560,8 +1571,15 @@ open class MainActivity : ComponentActivity() {
                     }
                         }
                     }
+                    val isIntroAppReady = when (subscriptionState) {
+                        is com.nuvio.tv.subscription.SubscriptionState.Checking -> false
+                        is com.nuvio.tv.subscription.SubscriptionState.NeedsActivation,
+                        is com.nuvio.tv.subscription.SubscriptionState.Locked -> true
+                        is com.nuvio.tv.subscription.SubscriptionState.Active -> !activeContentSplashHolding
+                    }
                     if (showBrandIntro) {
                         com.nuvio.tv.ui.components.TheMovieMonkIntroSplash(
+                            isAppReady = isIntroAppReady,
                             onFinished = { showBrandIntro = false }
                         )
                     }

@@ -10,18 +10,25 @@ import com.nuvio.tv.ui.screens.player.NuvioExoPlayerPerformanceHelper
  */
 object TrailerVideoPolicy {
     const val MAX_TRAILER_HEIGHT_WITHOUT_4K = 1080
+    const val MAX_TRAILER_HEIGHT_LOW_RAM = 720
 
     // Same 2 GB / 3 GB boundary as NuvioExoPlayerPerformanceHelper.getFriendlyRamLabel. Devices
     // report less than their marketed RAM (a 2 GB stick ~1.8-1.95 GB, a 3 GB SHIELD ~2.88 GB).
     private const val UP_TO_2GB_THRESHOLD_BYTES = 2_355L * 1024L * 1024L
 
-    /** Default for the "4K trailers" setting: off up to 2 GB of RAM, on above that or when unknown. */
-    fun default4kTrailers(context: Context): Boolean {
+    /** True on 1-2 GB TV sticks where TextureView + decoder memory is tightly constrained. */
+    fun isConstrainedRamDevice(context: Context): Boolean {
         val totalRam = NuvioExoPlayerPerformanceHelper.getDevicePhysicalRamBytes(context)
-        return totalRam !in 1 until UP_TO_2GB_THRESHOLD_BYTES
+        return totalRam in 1 until UP_TO_2GB_THRESHOLD_BYTES
     }
 
+    /** Default for the "4K trailers" setting: off up to 2 GB of RAM, on above that or when unknown. */
+    fun default4kTrailers(context: Context): Boolean = !isConstrainedRamDevice(context)
+
     /** Tallest trailer video to play; [Int.MAX_VALUE] means no cap. */
-    fun maxTrailerVideoHeight(allow4k: Boolean): Int =
-        if (allow4k) Int.MAX_VALUE else MAX_TRAILER_HEIGHT_WITHOUT_4K
+    fun maxTrailerVideoHeight(allow4k: Boolean, lowRamDevice: Boolean = false): Int = when {
+        allow4k -> Int.MAX_VALUE
+        lowRamDevice -> MAX_TRAILER_HEIGHT_LOW_RAM
+        else -> MAX_TRAILER_HEIGHT_WITHOUT_4K
+    }
 }

@@ -2,9 +2,11 @@ package com.nuvio.tv
 
 import android.app.ActivityManager
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.os.Build
 import android.os.StrictMode
+import android.util.Log
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import com.nuvio.tv.core.image.CustomPosterFallbackInterceptor
@@ -124,11 +126,51 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        ) {
+            runCatching {
+                SingletonImageLoader.get(this).memoryCache?.clear()
+            }
+            com.nuvio.tv.core.player.TrailerPlayerPool.yieldIfAllocated()
+            Log.i("NuvioApplication", "Trimmed image cache and idle trailer decoder (level=$level)")
+        }
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    override fun onLowMemory() {
+        super.onLowMemory()
+        runCatching {
+            SingletonImageLoader.get(this).memoryCache?.clear()
+        }
+        com.nuvio.tv.core.player.TrailerPlayerPool.yieldIfAllocated()
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun newImageLoader(context: android.content.Context): ImageLoader {
+        val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val memoryInfo = ActivityManager.MemoryInfo()
+        activityManager.getMemoryInfo(memoryInfo)
+        val totalRamMb = memoryInfo.totalMem / (1024 * 1024)
+        val isOneGbClass = totalRamMb in 1..1280
+        val isTwoGbClass = totalRamMb in 1..2355
+
         val imageOkHttpClient by lazy {
             val imageDispatcher = okhttp3.Dispatcher().apply {
-                maxRequests = 32
-                maxRequestsPerHost = 16
+                maxRequests = when {
+                    isOneGbClass -> 14
+                    isTwoGbClass -> 20
+                    else -> 32
+                }
+                maxRequestsPerHost = when {
+                    isOneGbClass -> 6
+                    isTwoGbClass -> 10
+                    else -> 16
+                }
             }
             OkHttpClient.Builder()
                 .dispatcher(imageDispatcher)
@@ -182,42 +224,39 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
                 )
             }
             .memoryCache {
-                val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-                val memoryInfo = ActivityManager.MemoryInfo()
-                activityManager.getMemoryInfo(memoryInfo)
-                val totalRamMb = memoryInfo.totalMem / (1024 * 1024)
-                // Low-RAM devices (≤2GB): use 0.15 — larger cache reduces GC pressure
-                // from rapid bitmap eviction during scrolling.
-                // Mid-range devices (≤3GB): use 0.20 for decent image caching.
+                // Low-RAM devices (<=1.25GB / <=2.25GB): cap in-memory bitmap cache so largeHeap=512MB
+                // doesn't let Coil hold ~77MB of bitmaps and starve Compose / ExoPlayer on older sticks.
+                // Mid-range devices (<=3GB): use 0.20 for decent image caching.
                 // Normal devices (>3GB): use 0.25 for snappy image loading.
                 val cachePercent = when {
-                    totalRamMb <= 2048 -> 0.15
+                    isTwoGbClass -> 0.14
                     totalRamMb <= 3072 -> 0.20
                     else -> 0.25
                 }
-                // maxSizePercent takes the share of largeMemoryClass under largeHeap (512 MB on
-                // 1 GB TVs, ~77 MB of bitmaps), so when MemoryBudget sizes from a smaller heap on
-                // such a TV the cache takes its share from that heap too.
-                val budgetHeapBytes = MemoryBudget.heapMb * 1024L * 1024L
-                val builder = MemoryCache.Builder()
-                if (budgetHeapBytes < Runtime.getRuntime().maxMemory()) {
-                    builder.maxSizeBytes((budgetHeapBytes * cachePercent).toLong())
-                } else {
-                    builder.maxSizePercent(context, cachePercent)
+                val hardCapBytes = when {
+                    isOneGbClass -> 28L * 1024L * 1024L
+                    isTwoGbClass -> 42L * 1024L * 1024L
+                    else -> Long.MAX_VALUE
                 }
-                builder.build()
+                val budgetHeapBytes = MemoryBudget.heapMb * 1024L * 1024L
+                val maxHeapBytes = Runtime.getRuntime().maxMemory().coerceAtMost(budgetHeapBytes)
+                val targetBytes = (maxHeapBytes * cachePercent).toLong().coerceAtMost(hardCapBytes)
+                MemoryCache.Builder()
+                    .maxSizeBytes(targetBytes.coerceAtLeast(16L * 1024L * 1024L))
+                    .build()
+                    .also { com.nuvio.tv.core.image.PlaybackImageCache.attach(it) }
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache").toOkioPath())
-                    .maxSizeBytes(35L * 1024 * 1024)
+                    .maxSizeBytes(if (isTwoGbClass) 28L * 1024 * 1024 else 35L * 1024 * 1024)
                     .build()
             }
             .crossfade(false)
             .precision(coil3.size.Precision.INEXACT)
             .allowHardware(false)
             .allowRgb565(imagePerformancePreferences.rgb565Enabled)
-            .bitmapFactoryMaxParallelism(4)
+            .bitmapFactoryMaxParallelism(if (isTwoGbClass) 2 else 4)
             .build()
     }
 }

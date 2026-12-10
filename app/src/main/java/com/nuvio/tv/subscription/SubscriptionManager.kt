@@ -52,6 +52,7 @@ class SubscriptionManager @Inject constructor(
 
         private const val OFFLINE_GRACE_MS = 24L * 60L * 60L * 1000L // 24 hours
         private const val PERIODIC_CHECK_INTERVAL_MS = 4L * 60L * 60L * 1000L // 4 hours
+        private const val RECHECK_DEBOUNCE_MS = 15_000L // avoid duplicate cold-start onCreate + onResume checks
 
         const val SHEET_CSV_URL =
             "https://docs.google.com/spreadsheets/d/e/2PACX-1vQ7a-xOIXOFhA0pcofcVBkzpcFvMxgehWVGNtrtVRHeD6Fl0fnwXCdvN0n98T8_VIJ-uGcwya7ZTOl8/pub?gid=0&single=true&output=csv"
@@ -65,6 +66,8 @@ class SubscriptionManager @Inject constructor(
 
     private var periodicJob: Job? = null
     private var started = false
+    @Volatile
+    private var lastCheckStartedAtMs: Long = 0L
 
     fun start() {
         if (started) {
@@ -72,8 +75,21 @@ class SubscriptionManager @Inject constructor(
             return
         }
         started = true
+        lastCheckStartedAtMs = SystemClock.elapsedRealtime()
+        // Instant cached launch: if this device was recently verified active and is still
+        // within its expiry & offline grace window, unlock Home immediately so catalogs load
+        // during the intro splash while live sheet + device-slot verification runs in background.
+        val savedCode = prefs.getString(KEY_ACCESS_CODE, null)?.trim()
+        val cachedActive = if (!savedCode.isNullOrEmpty()) {
+            (evaluateOfflineGrace(savedCode) as? SubscriptionState.Active)?.copy(isOfflineGrace = false)
+        } else {
+            null
+        }
+        if (cachedActive != null) {
+            _state.value = cachedActive
+        }
         scope.launch {
-            verifySavedCode(showCheckingState = true)
+            verifySavedCode(showCheckingState = cachedActive == null)
             startPeriodicChecks()
         }
     }
@@ -92,6 +108,9 @@ class SubscriptionManager @Inject constructor(
     }
 
     fun recheckIfSaved() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastCheckStartedAtMs < RECHECK_DEBOUNCE_MS) return
+        lastCheckStartedAtMs = now
         scope.launch {
             val savedCode = prefs.getString(KEY_ACCESS_CODE, null)?.trim()
             if (!savedCode.isNullOrEmpty()) {

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 data class InstalledTvApp(
     val packageName: String,
     val label: String,
+    val banner: Drawable?,
     val icon: Drawable?,
     val launchIntent: Intent
 )
@@ -161,10 +162,16 @@ object HomeLauncherManager {
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 val label = runCatching { ri.loadLabel(pm)?.toString()?.trim() }.getOrNull()
                     ?.takeIf { it.isNotEmpty() } ?: pkg
+                val banner = runCatching {
+                    ri.activityInfo?.loadBanner(pm)
+                        ?: ri.activityInfo?.applicationInfo?.loadBanner(pm)
+                        ?: pm.getApplicationBanner(pkg)
+                }.getOrNull()
                 val icon = runCatching { ri.loadIcon(pm) }.getOrNull()
                 seen[pkg] = InstalledTvApp(
                     packageName = pkg,
                     label = label,
+                    banner = banner,
                     icon = icon,
                     launchIntent = launch
                 )

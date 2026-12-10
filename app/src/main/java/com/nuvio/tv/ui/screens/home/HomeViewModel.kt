@@ -243,7 +243,18 @@ class HomeViewModel @Inject constructor(
     internal var currentHeroCatalogKeys: List<String> = emptyList()
     internal var catalogUpdateJob: Job? = null
     internal var hasRenderedFirstCatalog = false
-    internal val catalogLoadSemaphore = Semaphore(MAX_CATALOG_LOAD_CONCURRENCY)
+    internal val isLowRamDevice: Boolean = run {
+        val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val info = android.app.ActivityManager.MemoryInfo()
+        val totalMem = if (am != null) {
+            am.getMemoryInfo(info)
+            info.totalMem
+        } else {
+            0L
+        }
+        totalMem in 1 until (2_355L * 1024L * 1024L)
+    }
+    internal val catalogLoadSemaphore = Semaphore(if (isLowRamDevice) 2 else MAX_CATALOG_LOAD_CONCURRENCY)
     internal var pendingCatalogLoads = 0
     internal val activeCatalogLoadJobs = mutableSetOf<Job>()
     internal var activeCatalogLoadSignature: String? = null
@@ -342,8 +353,9 @@ class HomeViewModel @Inject constructor(
     internal var startupGracePeriodActive: Boolean = true
     internal var startupAuthNoticeJob: Job? = null
 
-    // Lazy catalog loading
-    internal val eagerCatalogLoadCount: Int = 4
+    // Lazy catalog loading: Streaming Services & Genres are pinned locally at the top, so 1-2 GB
+    // devices only need 2 remote catalogs eagerly on launch; the rest load lazily as you scroll.
+    internal val eagerCatalogLoadCount: Int = if (isLowRamDevice) 2 else 4
     internal val lazyLoadRequestedKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
     internal val pendingLazyCatalogs = linkedMapOf<String, Pair<Addon, CatalogDescriptor>>()
     /** All placeholder descriptors for homeRow construction. */

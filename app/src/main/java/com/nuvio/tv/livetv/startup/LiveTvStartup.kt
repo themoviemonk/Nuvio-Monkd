@@ -33,16 +33,35 @@ object LiveTvPreload {
     suspend fun start(context: android.content.Context) {
         if (started) return
         started = true
-        clearOldBuffers(context.applicationContext, System.currentTimeMillis())
+        val appContext = context.applicationContext
+        val openOnRoute = StartPage.cachedRoute(appContext)
+        val openingIntoLiveTv = openOnRoute == Screen.LiveTv.route ||
+            openOnRoute == Screen.Sports.route ||
+            openOnRoute == Screen.Calendar.route
         val entry = dagger.hilt.android.EntryPointAccessors.fromApplication(
-            context.applicationContext, LiveTvStartupEntryPoint::class.java
+            appContext, LiveTvStartupEntryPoint::class.java
         )
         // Matched profiles keep Nuvio's own settings the same (whether or not Live TV is used).
         runCatching { entry.profileMatchMirror().start() }
-        // Reading the saved channel list and guide is quick and only uses storage, so it starts
-        // almost straight away, as the app opens. Checking for updates (network, heavy) waits
-        // until the app has settled.
-        kotlinx.coroutines.delay(300)
+        // Unless opening straight into Live TV / Sports / Calendar, wait until Home has drawn its
+        // first frame so parsing cached channels and EPG rows doesn't contend with startup UI on
+        // older 1-2 GB devices.
+        if (openingIntoLiveTv) {
+            kotlinx.coroutines.delay(300)
+        } else {
+            AppSettled.awaitDrawn(maxWaitMs = 5_000L)
+            val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            val memInfo = android.app.ActivityManager.MemoryInfo()
+            val totalRam = if (am != null) {
+                am.getMemoryInfo(memInfo)
+                memInfo.totalMem
+            } else {
+                0L
+            }
+            val isLowRamBox = totalRam in 1 until (2_355L * 1024L * 1024L)
+            kotlinx.coroutines.delay(if (isLowRamBox) 2_000L else 600L)
+        }
+        clearOldBuffers(appContext, System.currentTimeMillis())
         val prefs = entry.liveTvPreferences()
         val settings = prefs.settings.first()
         val playlists = prefs.playlists.first()

@@ -1601,9 +1601,10 @@ class MetaDetailsViewModel @Inject constructor(
 
         val isSeries = meta.apiType in listOf("series", "tv")
         val needsEpisodes = (settings.useEpisodes || settings.useSeasonPosters) && isSeries
+        val addonSeasons = meta.videos.mapNotNull { it.season }.distinct()
 
-        // Fetch main enrichment and episode enrichment in parallel.
-        val (enrichment, episodeMap) = coroutineScope {
+        // Fetch main enrichment and episode enrichment for addon-provided seasons in parallel.
+        val (enrichment, initialEpisodeMap) = coroutineScope {
             val main = async(Dispatchers.IO) {
                 tmdbMetadataService.fetchEnrichment(
                     tmdbId = tmdbId,
@@ -1611,17 +1612,37 @@ class MetaDetailsViewModel @Inject constructor(
                     language = settings.language
                 )
             }
-            val episodes = if (needsEpisodes) {
+            val episodes = if (needsEpisodes && addonSeasons.isNotEmpty()) {
                 async(Dispatchers.IO) {
-                    val seasonNumbers = meta.videos.mapNotNull { it.season }.distinct()
                     tmdbMetadataService.fetchEpisodeEnrichment(
                         tmdbId = tmdbId,
-                        seasonNumbers = seasonNumbers,
+                        seasonNumbers = addonSeasons,
                         language = settings.language
                     )
                 }
             } else null
             main.await() to episodes?.await()
+        }
+
+        // Repair missing seasons from incomplete catalog metadata (e.g. Cinemeta missing
+        // entire seasons like Power S04 & S06) by fetching any missing TMDB seasons.
+        val missingTmdbSeasons = if (isSeries && settings.useEpisodes) {
+            enrichment?.seasonNumbers.orEmpty().filter { it > 0 && it !in addonSeasons }
+        } else {
+            emptyList()
+        }
+        val missingSeasonEpisodes = if (missingTmdbSeasons.isNotEmpty()) {
+            tmdbMetadataService.fetchEpisodeEnrichment(
+                tmdbId = tmdbId,
+                seasonNumbers = missingTmdbSeasons,
+                language = settings.language
+            )
+        } else {
+            emptyMap()
+        }
+        val episodeMap = buildMap {
+            initialEpisodeMap?.let(::putAll)
+            putAll(missingSeasonEpisodes)
         }
 
         var updated = meta
@@ -1700,25 +1721,78 @@ class MetaDetailsViewModel @Inject constructor(
             }
         }
 
-        if (!episodeMap.isNullOrEmpty()) {
-            updated = updated.copy(
-                videos = meta.videos.map { video ->
-                    val key = if (video.season != null && video.episode != null) video.season to video.episode else null
-                    val ep = key?.let { episodeMap[it] }
-                    video.copy(
-                        title = if (settings.useEpisodes) ep?.title ?: video.title else video.title,
-                        overview = if (settings.useEpisodes) ep?.overview ?: video.overview else video.overview,
-                        released = selectEpisodeReleaseValue(
-                            addonReleased = video.released,
-                            tmdbAirDate = ep?.airDate,
-                            useTmdbReleaseDates = false
-                        ),
-                        thumbnail = if (settings.useEpisodes) ep?.thumbnail ?: video.thumbnail else video.thumbnail,
-                        runtime = if (settings.useEpisodes) ep?.runtimeMinutes ?: video.runtime else video.runtime,
-                        seasonPoster = if (settings.useSeasonPosters) ep?.seasonPoster ?: video.seasonPoster else video.seasonPoster
+        if (episodeMap.isNotEmpty()) {
+            val enrichedExisting = meta.videos.map { video ->
+                val key = if (video.season != null && video.episode != null) video.season to video.episode else null
+                val ep = key?.let { episodeMap[it] }
+                video.copy(
+                    title = if (settings.useEpisodes) ep?.title ?: video.title else video.title,
+                    overview = if (settings.useEpisodes) ep?.overview ?: video.overview else video.overview,
+                    released = selectEpisodeReleaseValue(
+                        addonReleased = video.released,
+                        tmdbAirDate = ep?.airDate,
+                        useTmdbReleaseDates = false
+                    ),
+                    thumbnail = if (settings.useEpisodes) ep?.thumbnail ?: video.thumbnail else video.thumbnail,
+                    runtime = if (settings.useEpisodes) ep?.runtimeMinutes ?: video.runtime else video.runtime,
+                    seasonPoster = if (settings.useSeasonPosters) ep?.seasonPoster ?: video.seasonPoster else video.seasonPoster
+                )
+            }
+
+            // Backfill missing seasons & episodes (e.g. Cinemeta gaps) for standard IMDb/TMDB series
+            // so stream addons like Torrentio/P2P can resolve them via canonical "id:season:episode".
+            val canonicalPrefix = meta.imdbId?.takeIf { it.startsWith("tt", ignoreCase = true) }
+                ?: meta.id.takeIf { it.startsWith("tt", ignoreCase = true) || it.startsWith("tmdb:", ignoreCase = true) }
+            val finalVideos = if (isSeries && settings.useEpisodes && canonicalPrefix != null) {
+                val existingKeys = meta.videos.mapNotNull { v ->
+                    if (v.season != null && v.episode != null) v.season to v.episode else null
+                }.toSet()
+                val episodeLabel = context.getString(R.string.episodes_episode)
+                val backfilled = episodeMap.entries
+                    .asSequence()
+                    .filter { (key, ep) ->
+                        val (season, episode) = key
+                        season > 0 &&
+                            episode > 0 &&
+                            key !in existingKeys &&
+                            (!ep.title.isNullOrBlank() || !ep.airDate.isNullOrBlank())
+                    }
+                    .sortedWith(compareBy({ it.key.first }, { it.key.second }))
+                    .map { (key, ep) ->
+                        val (season, episode) = key
+                        Video(
+                            id = "$canonicalPrefix:$season:$episode",
+                            title = ep.title?.takeIf { it.isNotBlank() } ?: "$episodeLabel $episode",
+                            released = ep.airDate,
+                            thumbnail = ep.thumbnail,
+                            season = season,
+                            episode = episode,
+                            overview = ep.overview,
+                            runtime = ep.runtimeMinutes,
+                            seasonPoster = if (settings.useSeasonPosters) ep.seasonPoster else null
+                        )
+                    }
+                    .toList()
+                if (backfilled.isNotEmpty()) {
+                    Log.i(
+                        TAG,
+                        "Backfilled ${backfilled.size} missing TMDB episodes for ${meta.id} " +
+                            "(missingSeasons=$missingTmdbSeasons)"
                     )
+                    (enrichedExisting + backfilled).sortedWith(
+                        compareBy(
+                            { it.season ?: Int.MAX_VALUE },
+                            { it.episode ?: Int.MAX_VALUE }
+                        )
+                    )
+                } else {
+                    enrichedExisting
                 }
-            )
+            } else {
+                enrichedExisting
+            }
+
+            updated = updated.copy(videos = finalVideos)
         }
 
         if (enrichment?.collectionId != null) {

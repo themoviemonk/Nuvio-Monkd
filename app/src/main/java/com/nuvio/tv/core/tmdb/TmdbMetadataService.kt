@@ -458,12 +458,25 @@ class TmdbMetadataService(
                     else -> writer
                 }
 
+                val seasonNumbers = if (tmdbType == "tv") {
+                    details?.seasons
+                        .orEmpty()
+                        .mapNotNull { s ->
+                            val num = s.seasonNumber ?: return@mapNotNull null
+                            if (num > 0 && (s.episodeCount ?: 0) > 0) num else null
+                        }
+                        .distinct()
+                        .sorted()
+                } else {
+                    emptyList()
+                }
+
                 if (
                     genres.isEmpty() && description == null && backdrop == null && logo == null &&
                     poster == null && castMembers.isEmpty() && director.isEmpty() && writer.isEmpty() &&
                     releaseInfo == null && rating == null && runtime == null && countries.isNullOrEmpty() && language == null &&
                     productionCompanies.isEmpty() && networks.isEmpty() && ageRating == null && status == null &&
-                    trailers.isEmpty()
+                    trailers.isEmpty() && seasonNumbers.isEmpty()
                 ) {
                     return@withContext null
                 }
@@ -493,7 +506,8 @@ class TmdbMetadataService(
                     collectionName = collectionName,
                     originalTitle = originalTitle,
                     alternativeTitles = altTitles,
-                    trailers = trailers
+                    trailers = trailers,
+                    seasonNumbers = seasonNumbers
                 )
                 enrichmentCache[cacheKey] = enrichment
                 requestDeferred.complete(enrichment)
@@ -1675,7 +1689,8 @@ data class TmdbEnrichment(
     val collectionName: String?,
     val originalTitle: String? = null,
     val alternativeTitles: List<String> = emptyList(),
-    val trailers: List<MetaTrailer> = emptyList()
+    val trailers: List<MetaTrailer> = emptyList(),
+    val seasonNumbers: List<Int> = emptyList()
 )
 
 data class TmdbEpisodeEnrichment(

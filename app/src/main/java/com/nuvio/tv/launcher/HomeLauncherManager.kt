@@ -8,6 +8,9 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.provider.Settings
 import android.util.Log
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 data class InstalledTvApp(
     val packageName: String,
@@ -21,6 +24,15 @@ object HomeLauncherManager {
     private const val PREFS_NAME = "themoviemonk_launcher"
     private const val KEY_LAUNCH_ON_BOOT = "launch_on_boot"
     const val HOME_ACTIVITY_CLASS = "com.nuvio.tv.launcher.HomeLauncherActivity"
+
+    private val _launcherModeFlow = MutableStateFlow(false)
+    val launcherModeFlow: StateFlow<Boolean> = _launcherModeFlow.asStateFlow()
+
+    fun refreshLauncherModeState(context: Context): Boolean {
+        val enabled = isLauncherModeEnabled(context)
+        _launcherModeFlow.value = enabled
+        return enabled
+    }
 
     fun homeComponent(context: Context): ComponentName =
         ComponentName(context.packageName, HOME_ACTIVITY_CLASS)
@@ -43,6 +55,7 @@ object HomeLauncherManager {
                 },
                 PackageManager.DONT_KILL_APP
             )
+            _launcherModeFlow.value = enabled
             true
         }.onFailure {
             Log.w(TAG, "Failed to set launcher mode=$enabled: ${it.message}")
@@ -92,13 +105,30 @@ object HomeLauncherManager {
     }
 
     fun openDeviceSettings(context: Context): Boolean {
-        return runCatching {
-            val intent = Intent(Settings.ACTION_SETTINGS).apply {
+        val intents = listOf(
+            Intent(Settings.ACTION_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) },
+            // Fire TV Settings fallback if standard ACTION_SETTINGS is restricted
+            context.packageManager.getLaunchIntentForPackage("com.amazon.tv.settings.v2")?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            context.packageManager.getLaunchIntentForPackage("com.amazon.tv.settings")?.apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
-            true
-        }.getOrDefault(false)
+        ).filterNotNull()
+        for (intent in intents) {
+            if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun openSettingsAction(context: Context, action: String): Boolean {
+        val direct = Intent(action).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        if (runCatching { context.startActivity(direct); true }.getOrDefault(false)) {
+            return true
+        }
+        return openDeviceSettings(context)
     }
 
     fun isLaunchOnBootEnabled(context: Context): Boolean =

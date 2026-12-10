@@ -34,7 +34,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -43,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
@@ -415,20 +418,68 @@ fun SubscriptionStatusBadge(
 
     val accentColor = if (state.isExpiringSoon) MonkOrange else MonkWhite
     val borderColor = if (state.isExpiringSoon) MonkOrange else MonkBorderSubtle
+    val clientName = state.clientName.trim()
+    val textShadow = Shadow(
+        color = Color.Black.copy(alpha = 0.80f),
+        offset = Offset(0f, 2f),
+        blurRadius = 6f
+    )
 
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(MonkCharcoal.copy(alpha = 0.90f))
-            .border(1.dp, borderColor, RoundedCornerShape(999.dp))
-            .padding(horizontal = 14.dp, vertical = 6.dp)
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.End
     ) {
-        Text(
-            text = "${state.plan} • Exp: ${state.formattedExpiry}",
-            color = accentColor,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
-        )
+        if (clientName.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .widthIn(min = 180.dp, max = 300.dp)
+                    .padding(end = 4.dp, bottom = 6.dp)
+            ) {
+                Text(
+                    text = "Welcome,",
+                    style = TextStyle(
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.4.sp,
+                        shadow = textShadow
+                    ),
+                    maxLines = 1,
+                    modifier = Modifier.align(Alignment.Start)
+                )
+                Text(
+                    text = clientName,
+                    style = TextStyle(
+                        color = MonkWhite,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.2.sp,
+                        shadow = textShadow
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .padding(start = 28.dp)
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(MonkCharcoal.copy(alpha = 0.90f))
+                .border(1.dp, borderColor, RoundedCornerShape(999.dp))
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = "${state.plan} • Exp: ${state.formattedExpiry}",
+                color = accentColor,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
     }
 }

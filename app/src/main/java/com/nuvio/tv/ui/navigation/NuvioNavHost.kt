@@ -1965,6 +1965,10 @@ private fun PlaybackNavHost(
             com.nuvio.tv.music.MusicScreen()
         }
 
+        composable(Screen.TvApps.route) {
+            com.nuvio.tv.launcher.TvAppsScreen()
+        }
+
         forkPageComposable(Screen.Calendar.route) {
             // Live TV fork: when your shows' new episodes and your movies come out.
             com.nuvio.tv.livetv.calendar.CalendarScreen(

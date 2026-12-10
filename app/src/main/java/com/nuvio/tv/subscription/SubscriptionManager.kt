@@ -48,6 +48,7 @@ class SubscriptionManager @Inject constructor(
         private const val KEY_LAST_VERIFIED_WALL_MS = "last_verified_wall_ms"
         private const val KEY_LAST_BOOT_COUNT = "last_boot_count"
         private const val KEY_FALLBACK_DEVICE_ID = "fallback_device_id"
+        private const val KEY_LAST_CLIENT_NAME = "last_client_name"
 
         private const val OFFLINE_GRACE_MS = 24L * 60L * 60L * 1000L // 24 hours
         private const val PERIODIC_CHECK_INTERVAL_MS = 4L * 60L * 60L * 1000L // 4 hours
@@ -196,20 +197,23 @@ class SubscriptionManager @Inject constructor(
                 return@launch
             }
 
+            val resolvedClientName = resolveClientName(deviceCheck)
             saveVerificationState(
                 code = record.code,
                 plan = record.plan,
                 expiryDate = record.expiryDate,
                 networkDate = networkDate,
                 networkWallMs = networkWallMs,
-                isActive = true
+                isActive = true,
+                clientName = resolvedClientName
             )
             _state.value = SubscriptionState.Active(
                 code = record.code,
                 plan = record.plan,
                 expiryDate = record.expiryDate,
                 daysRemaining = daysRemaining,
-                isOfflineGrace = false
+                isOfflineGrace = false,
+                clientName = resolvedClientName
             )
             if (deviceCheck is DeviceSlotResult.Allowed) {
                 deviceCheck.provisioning?.let { triggerProvisioningApply(it) }
@@ -283,20 +287,23 @@ class SubscriptionManager @Inject constructor(
             return
         }
 
+        val resolvedClientName = resolveClientName(deviceCheck)
         saveVerificationState(
             code = record.code,
             plan = record.plan,
             expiryDate = record.expiryDate,
             networkDate = networkDate,
             networkWallMs = networkWallMs,
-            isActive = true
+            isActive = true,
+            clientName = resolvedClientName
         )
         _state.value = SubscriptionState.Active(
             code = record.code,
             plan = record.plan,
             expiryDate = record.expiryDate,
             daysRemaining = daysRemaining,
-            isOfflineGrace = false
+            isOfflineGrace = false,
+            clientName = resolvedClientName
         )
         if (deviceCheck is DeviceSlotResult.Allowed) {
             deviceCheck.provisioning?.let { triggerProvisioningApply(it) }
@@ -359,8 +366,18 @@ class SubscriptionManager @Inject constructor(
             plan = savedPlan,
             expiryDate = expiryDate,
             daysRemaining = daysRemaining,
-            isOfflineGrace = true
+            isOfflineGrace = true,
+            clientName = prefs.getString(KEY_LAST_CLIENT_NAME, "").orEmpty().trim()
         )
+    }
+
+    private fun resolveClientName(deviceCheck: DeviceSlotResult): String {
+        val prov = (deviceCheck as? DeviceSlotResult.Allowed)?.provisioning
+        return if (prov != null) {
+            prov.clientName.trim()
+        } else {
+            prefs.getString(KEY_LAST_CLIENT_NAME, "").orEmpty().trim()
+        }
     }
 
     private fun saveVerificationState(
@@ -369,9 +386,10 @@ class SubscriptionManager @Inject constructor(
         expiryDate: LocalDate,
         networkDate: LocalDate,
         networkWallMs: Long,
-        isActive: Boolean
+        isActive: Boolean,
+        clientName: String? = null
     ) {
-        prefs.edit()
+        val editor = prefs.edit()
             .putString(KEY_ACCESS_CODE, code)
             .putString(KEY_LAST_PLAN, plan)
             .putLong(KEY_LAST_EXPIRY_EPOCH_DAY, expiryDate.toEpochDay())
@@ -380,7 +398,10 @@ class SubscriptionManager @Inject constructor(
             .putLong(KEY_LAST_VERIFIED_ELAPSED_MS, SystemClock.elapsedRealtime())
             .putLong(KEY_LAST_VERIFIED_WALL_MS, networkWallMs)
             .putInt(KEY_LAST_BOOT_COUNT, currentBootCount())
-            .apply()
+        if (clientName != null) {
+            editor.putString(KEY_LAST_CLIENT_NAME, clientName)
+        }
+        editor.apply()
     }
 
     private fun markLockedInPrefs() {
@@ -458,7 +479,8 @@ class SubscriptionManager @Inject constructor(
             addons = addons,
             iptvUrl = provObj.optString("iptvUrl", "").trim(),
             iptvUsername = provObj.optString("iptvUsername", "").trim(),
-            iptvPassword = provObj.optString("iptvPassword", "").trim()
+            iptvPassword = provObj.optString("iptvPassword", "").trim(),
+            clientName = provObj.optString("clientName", "").trim()
         )
     }
 

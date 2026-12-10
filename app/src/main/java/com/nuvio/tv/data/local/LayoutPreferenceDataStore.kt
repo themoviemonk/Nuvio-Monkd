@@ -312,9 +312,9 @@ class LayoutPreferenceDataStore @Inject constructor(
     val focusedPosterBackdropTrailerPlaybackTarget: Flow<FocusedPosterTrailerPlaybackTarget> =
         profileFlow { prefs ->
             val stored = prefs[focusedPosterBackdropTrailerPlaybackTargetKey]
-                ?: FocusedPosterTrailerPlaybackTarget.HERO_MEDIA.name
+                ?: FocusedPosterTrailerPlaybackTarget.EXPANDED_CARD.name
             runCatching { FocusedPosterTrailerPlaybackTarget.valueOf(stored) }
-                .getOrDefault(FocusedPosterTrailerPlaybackTarget.HERO_MEDIA)
+                .getOrDefault(FocusedPosterTrailerPlaybackTarget.EXPANDED_CARD)
         }
 
     val posterCardWidthDp: Flow<Int> = profileFlow { prefs ->

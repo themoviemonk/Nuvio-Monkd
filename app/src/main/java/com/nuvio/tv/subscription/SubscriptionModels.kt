@@ -28,7 +28,8 @@ sealed class SubscriptionState {
         val plan: String,
         val expiryDate: LocalDate,
         val daysRemaining: Long,
-        val isOfflineGrace: Boolean = false
+        val isOfflineGrace: Boolean = false,
+        val clientName: String = ""
     ) : SubscriptionState() {
         val formattedExpiry: String
             get() = expiryDate.format(DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH))
@@ -50,7 +51,8 @@ data class RemoteProvisioningConfig(
     val addons: List<String>,
     val iptvUrl: String,
     val iptvUsername: String,
-    val iptvPassword: String
+    val iptvPassword: String,
+    val clientName: String = ""
 ) {
     val isProvisioningActive: Boolean
         get() {

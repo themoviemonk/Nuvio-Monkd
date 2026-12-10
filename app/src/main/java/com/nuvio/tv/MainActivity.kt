@@ -1276,7 +1276,11 @@ open class MainActivity : ComponentActivity() {
                     // so the menus' wiring is unchanged; nothing opens a sub-list any more.)
                     var liveTvGroupOpen by remember { mutableStateOf(false) }
                     var sidebarOpenNow by remember { mutableStateOf(false) }
-                    val rootRoutes = remember(discoverLocation, liveTvInSidebar, onDemandInSidebar, recordingsFromGuide) {
+                    LaunchedEffect(Unit) {
+                        com.nuvio.tv.launcher.HomeLauncherManager.refreshLauncherModeState(context)
+                    }
+                    val launcherModeEnabled by com.nuvio.tv.launcher.HomeLauncherManager.launcherModeFlow.collectAsState()
+                    val rootRoutes = remember(discoverLocation, liveTvInSidebar, onDemandInSidebar, recordingsFromGuide, launcherModeEnabled) {
                         buildSet {
                             add(Screen.Home.route)
                             if (!recordingsFromGuide) add(Screen.Recordings.route)
@@ -1288,6 +1292,7 @@ open class MainActivity : ComponentActivity() {
                             add(Screen.Sports.route)
                             add(Screen.YouTube.route)
                             add(Screen.Music.route)
+                            if (launcherModeEnabled) add(Screen.TvApps.route)
                             add(Screen.Calendar.route)
                             add(Screen.Search.route)
                             add(Screen.Library.route)
@@ -1323,7 +1328,8 @@ open class MainActivity : ComponentActivity() {
                         homeHidden,
                         sideMenuOrder,
                         sideMenuHidden,
-                        sideMenuLine
+                        sideMenuLine,
+                        launcherModeEnabled
                     ) {
                         val pages = com.nuvio.tv.livetv.calendar.SideMenuPages
                         val hiddenPages = pages.hidden(sideMenuHidden)
@@ -1354,6 +1360,16 @@ open class MainActivity : ComponentActivity() {
                                 val line = sideMenuLine && !lineDone && id in pages.LIVE_FAMILY && isNotEmpty()
                                 if (id in pages.LIVE_FAMILY) lineDone = true
                                 add(if (line) item.copy(sectionStart = true) else item)
+                            }
+                            if (launcherModeEnabled) {
+                                add(
+                                    DrawerItem(
+                                        route = Screen.TvApps.route,
+                                        label = "Apps",
+                                        icon = Icons.Default.GridView,
+                                        sectionStart = true
+                                    )
+                                )
                             }
                             add(
                                 DrawerItem(

@@ -67,10 +67,13 @@ class CollectionsDataStore @Inject constructor(
                 "stream_sonyliv" to "file:///android_asset/streaming_gifs/sonyliv.gif"
             )
             return parsed.map { collection ->
-                if (collection.id != "default_streaming_services") {
-                    collection
-                } else {
-                    collection.copy(
+                when (collection.id) {
+                    "default_streaming_services" -> collection.copy(
+                        viewMode = if (collection.viewMode == FolderViewMode.TABBED_GRID) {
+                            FolderViewMode.FOLLOW_LAYOUT
+                        } else {
+                            collection.viewMode
+                        },
                         folders = collection.folders.map { folder ->
                             val gif = localGifMap[folder.id]
                             if (gif != null && folder.focusGifUrl.isNullOrBlank()) {
@@ -80,6 +83,14 @@ class CollectionsDataStore @Inject constructor(
                             }
                         }
                     )
+                    "default_genres" -> collection.copy(
+                        viewMode = if (collection.viewMode == FolderViewMode.TABBED_GRID) {
+                            FolderViewMode.FOLLOW_LAYOUT
+                        } else {
+                            collection.viewMode
+                        }
+                    )
+                    else -> collection
                 }
             }
         }
@@ -264,7 +275,7 @@ class CollectionsDataStore @Inject constructor(
                 title = "Streaming",
                 pinToTop = true,
                 focusGlowEnabled = true,
-                viewMode = FolderViewMode.TABBED_GRID,
+                viewMode = FolderViewMode.FOLLOW_LAYOUT,
                 showAllTab = true,
                 folders = listOf(
                     xperienceServiceFolder("stream_netflix", "Netflix", "8", "netflix"),
@@ -289,7 +300,7 @@ class CollectionsDataStore @Inject constructor(
                 title = "Genres",
                 pinToTop = true,
                 focusGlowEnabled = true,
-                viewMode = FolderViewMode.TABBED_GRID,
+                viewMode = FolderViewMode.FOLLOW_LAYOUT,
                 showAllTab = true,
                 folders = listOf(
                     genreFolder(

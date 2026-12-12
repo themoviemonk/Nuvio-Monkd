@@ -53,33 +53,44 @@ class MusicPlaybackService : Service() {
             if (running) return // the service already exists and follows the player state
             val app = context.applicationContext
             val intent = Intent(app, MusicPlaybackService::class.java)
-            runCatching { ContextCompat.startForegroundService(app, intent) }
+            // Starting via startService() while the app is in the foreground avoids Android's
+            // fatal 5-second ForegroundServiceDidNotStartInTimeException watchdog on quirky
+            // Fire OS / Android TV ROMs, while onCreate/onStartCommand still promote to foreground.
+            runCatching { app.startService(intent) }
+                .onFailure {
+                    runCatching { ContextCompat.startForegroundService(app, intent) }
+                }
         }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var notificationJob: Job? = null
+    private var foregroundActive = false
 
     override fun onCreate() {
         super.onCreate()
         running = true
-        MusicPlayer.init(this)
+        runCatching { MusicPlayer.init(this) }
         createChannel()
         // Satisfy the foreground start immediately; the notification is refined as tracks change.
-        safeStartForeground(buildNotification())
+        foregroundActive = safeStartForeground(buildSafeNotification())
+        if (!foregroundActive) {
+            runCatching { stopSelf() }
+            return
+        }
         notificationJob = scope.launch {
             MusicPlayer.state
                 .map { Triple(it.song?.videoId, it.isPlaying, it.error) }
                 .distinctUntilChanged()
                 .collect {
                     if (MusicPlayer.state.value.song == null) return@collect
-                    safeStartForeground(buildNotification())
+                    safeStartForeground(buildSafeNotification())
                 }
         }
     }
 
-    private fun safeStartForeground(notification: Notification) {
-        runCatching {
+    private fun safeStartForeground(notification: Notification): Boolean {
+        val started = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
                     NOTIFICATION_ID,
@@ -89,15 +100,23 @@ class MusicPlaybackService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
-        }.onFailure {
-            runCatching { startForeground(NOTIFICATION_ID, notification) }
+            true
+        }.getOrElse {
+            runCatching {
+                startForeground(NOTIFICATION_ID, notification)
+                true
+            }.getOrDefault(false)
         }
+        return started
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // A repeated startForegroundService() still expects a startForeground() call, even when
         // the service is already running. Do it before anything else.
-        safeStartForeground(buildNotification())
+        if (!safeStartForeground(buildSafeNotification())) {
+            runCatching { stopSelf() }
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_TOGGLE -> MusicPlayer.toggle()
             ACTION_NEXT -> MusicPlayer.next()
@@ -124,7 +143,11 @@ class MusicPlaybackService : Service() {
         running = false
         notificationJob?.cancel()
         scope.cancel()
-        MusicPlayer.release()
+        // Only release the player if this service actually ran as the foreground playback host
+        // (don't kill active playback if a ROM refused startForeground and we stopped cleanly).
+        if (foregroundActive) {
+            MusicPlayer.release()
+        }
         super.onDestroy()
     }
 
@@ -132,19 +155,33 @@ class MusicPlaybackService : Service() {
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            withAppLocale().getString(R.string.music_playback_channel_name),
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = withAppLocale().getString(R.string.music_playback_channel_description)
-            setShowBadge(false)
-            enableVibration(false)
-            setSound(null, null)
+        runCatching {
+            val manager = getSystemService(NotificationManager::class.java) ?: return
+            if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                runCatching { getString(R.string.music_playback_channel_name) }.getOrDefault("ZenMusic Playback"),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = runCatching { getString(R.string.music_playback_channel_description) }
+                    .getOrDefault("Controls for ZenMusic playback")
+                setShowBadge(false)
+                enableVibration(false)
+                setSound(null, null)
+            }
+            manager.createNotificationChannel(channel)
         }
-        manager.createNotificationChannel(channel)
+    }
+
+    private fun buildSafeNotification(): Notification {
+        return runCatching { buildNotification() }.getOrElse {
+            NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle(MusicPlayer.state.value.song?.title ?: "ZenMusic")
+                .setContentText(MusicPlayer.state.value.song?.artist ?: "Playing")
+                .setOnlyAlertOnce(true)
+                .build()
+        }
     }
 
     private fun buildNotification(): Notification {
@@ -176,10 +213,12 @@ class MusicPlaybackService : Service() {
             )
 
         MusicPlayer.mediaSession?.let { session ->
-            builder.setStyle(
-                MediaStyleNotificationHelper.MediaStyle(session)
-                    .setShowActionsInCompactView(0, 1, 2)
-            )
+            runCatching {
+                builder.setStyle(
+                    MediaStyleNotificationHelper.MediaStyle(session)
+                        .setShowActionsInCompactView(0, 1, 2)
+                )
+            }
         }
         return builder.build()
     }

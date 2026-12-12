@@ -135,33 +135,61 @@ object MusicDownloads {
         appContext = app
         MusicSettings.init(app)
 
-        val root = app.getExternalFilesDir(Environment.DIRECTORY_MUSIC)
+        val am = app.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val memInfo = android.app.ActivityManager.MemoryInfo()
+        val totalRam = if (am != null) {
+            am.getMemoryInfo(memInfo)
+            memInfo.totalMem
+        } else {
+            0L
+        }
+        val cacheBytes = if (totalRam in 1 until (2_355L * 1024L * 1024L)) {
+            128L * 1024 * 1024
+        } else {
+            STREAM_CACHE_BYTES
+        }
+
+        val primaryRoot = runCatching { app.getExternalFilesDir(Environment.DIRECTORY_MUSIC) }.getOrNull()
             ?: File(app.filesDir, "Music")
-        val dir = File(root, CACHE_FOLDER).apply { mkdirs() }
-        // Streamed tracks use the same store as downloads, so cap the disposable part.
-        // Pinned download spans are kept even when the budget is reached.
-        val simpleCache = SimpleCache(
-            dir,
-            LeastRecentlyUsedCacheEvictor(STREAM_CACHE_BYTES)
-        )
+        val primaryDir = File(primaryRoot, CACHE_FOLDER).apply { runCatching { mkdirs() } }
+        val fallbackDir = File(app.cacheDir, "music_stream_cache").apply { runCatching { mkdirs() } }
         val db = StandaloneDatabaseProvider(app)
-        val downloadManager = DownloadManager(
-            app,
-            db,
-            simpleCache,
-            downloadUpstreamFactory(),
-            Executors.newFixedThreadPool(2)
-        )
-        downloadManager.maxParallelDownloads = 1
-        downloadManager.minRetryCount = 3
-        downloadManager.addListener(listener)
+        // Streamed tracks use the same store as downloads, so cap the disposable part.
+        // Fall back to internal cacheDir if external storage is unwritable or locked.
+        val simpleCache = runCatching {
+            SimpleCache(primaryDir, LeastRecentlyUsedCacheEvictor(cacheBytes), db)
+        }.recoverCatching {
+            SimpleCache(fallbackDir, LeastRecentlyUsedCacheEvictor(cacheBytes), db)
+        }.getOrNull()
+
+        if (simpleCache == null) {
+            database = db
+            initialized = true
+            return
+        }
+
+        val downloadManager = runCatching {
+            DownloadManager(
+                app,
+                db,
+                simpleCache,
+                downloadUpstreamFactory(),
+                Executors.newFixedThreadPool(2)
+            ).apply {
+                maxParallelDownloads = 1
+                minRetryCount = 3
+                addListener(listener)
+            }
+        }.getOrNull()
 
         cache = simpleCache
         database = db
         manager = downloadManager
         initialized = true
-        updateRequirements()
-        refresh()
+        if (downloadManager != null) {
+            updateRequirements()
+            refresh()
+        }
 
         scope.launch {
             MusicSettings.wifiOnlyDownloads.collect {
@@ -172,7 +200,7 @@ object MusicDownloads {
     }
 
     fun cacheDataSourceFactory(upstream: DataSource.Factory): DataSource.Factory {
-        val store = cache ?: error("MusicDownloads.init() has not been called")
+        val store = cache ?: return upstream
         return CacheDataSource.Factory()
             .setCache(store)
             .setUpstreamDataSourceFactory(upstream)

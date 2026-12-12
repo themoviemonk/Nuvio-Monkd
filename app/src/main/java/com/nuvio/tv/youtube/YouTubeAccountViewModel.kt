@@ -113,7 +113,7 @@ class YouTubeAccountViewModel @Inject constructor(
     fun startSignIn() {
         signIn?.dispose()
         _state.update { it.copy(error = null, code = null) }
-        signIn = signInService.signInObserve()
+        signIn = io.reactivex.Observable.defer { signInService.signInObserve() }
             .subscribeOn(Schedulers.io())
             .subscribe(
                 { code -> _state.update { it.copy(code = code) } },
@@ -122,9 +122,10 @@ class YouTubeAccountViewModel @Inject constructor(
                     _state.update { it.copy(code = null, error = e.message ?: "Couldn't start sign-in") }
                 },
                 {
-                    // Approved on the other device. The new account is in this part's own set; keep a saved copy of it.
+                    // Approved on the other device. Commit immediately under this scope so
+                    // Process.killProcess on app exit or concurrent scope switches never lose it.
                     _state.update { it.copy(code = null) }
-                    runCatching { YouTubeAccountScopes.save(context, scope) }
+                    runCatching { YouTubeAccountScopes.saveAfterSignIn(context, scope) }
                         .onFailure { Log.e(TAG, "couldn't save the new sign-in", it) }
                     refresh()
                 }

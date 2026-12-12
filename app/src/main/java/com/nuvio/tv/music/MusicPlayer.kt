@@ -99,7 +99,17 @@ object MusicPlayer {
             else queue.drop(index + 1).take(40)
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val exceptionHandler = kotlinx.coroutines.CoroutineExceptionHandler { _, error ->
+        android.util.Log.e("MusicPlayer", "Unhandled music playback error", error)
+        _state.update {
+            it.copy(
+                isBuffering = false,
+                isPlaying = false,
+                error = error.message ?: "This track couldn't be played."
+            )
+        }
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + exceptionHandler)
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
@@ -149,17 +159,17 @@ object MusicPlayer {
         if (player != null) return
         val app = context.applicationContext
         appContext = app
-        MusicLibrary.init(app)
-        MusicListeningStore.init(app)
-        MusicStreamResolver.init(app)
-        MusicSettings.init(app)
-        MusicDownloads.init(app)
-        MusicWebDav.init(app)
-        MusicScrobbler.init(app)
-        MusicAddonRegistry.init(app)
-        MusicNavidrome.init(app)
-        MusicNavidromeSync.init(app)
-        restoreQueue(app)
+        runCatching { MusicLibrary.init(app) }
+        runCatching { MusicListeningStore.init(app) }
+        runCatching { MusicStreamResolver.init(app) }
+        runCatching { MusicSettings.init(app) }
+        runCatching { MusicDownloads.init(app) }
+        runCatching { MusicWebDav.init(app) }
+        runCatching { MusicScrobbler.init(app) }
+        runCatching { MusicAddonRegistry.init(app) }
+        runCatching { MusicNavidrome.init(app) }
+        runCatching { MusicNavidromeSync.init(app) }
+        runCatching { restoreQueue(app) }
 
         val selector = DefaultTrackSelector(app).apply {
             setParameters(
@@ -170,8 +180,11 @@ object MusicPlayer {
         }
         trackSelector = selector
 
-        val audioManager = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        audioSessionId = audioManager.generateAudioSessionId()
+        val audioManager = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val generatedSessionId = runCatching { audioManager?.generateAudioSessionId() ?: C.AUDIO_SESSION_ID_UNSET }
+            .getOrDefault(C.AUDIO_SESSION_ID_UNSET)
+        // Guard against AudioManager.ERROR (-1): ExoPlayer.setAudioSessionId throws on negative IDs.
+        audioSessionId = if (generatedSessionId > 0) generatedSessionId else C.AUDIO_SESSION_ID_UNSET
 
         val httpFactory = OkHttpDataSource.Factory(
             PlayerPlaybackNetworking.createHttpClient()
@@ -196,18 +209,19 @@ object MusicPlayer {
             }
         }
 
+        val upstreamFactory = DefaultDataSource.Factory(app, headerAwareFactory)
+        val dataSourceFactory = runCatching {
+            MusicDownloads.cacheDataSourceFactory(upstreamFactory)
+        }.getOrDefault(upstreamFactory)
+
         val exoPlayer = ExoPlayer.Builder(app)
             .setTrackSelector(selector)
-            .setMediaSourceFactory(
-                DefaultMediaSourceFactory(
-                    MusicDownloads.cacheDataSourceFactory(
-                        DefaultDataSource.Factory(app, headerAwareFactory)
-                    )
-                )
-            )
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
             .apply {
-                setAudioSessionId(audioSessionId)
+                if (audioSessionId > 0) {
+                    runCatching { setAudioSessionId(audioSessionId) }
+                }
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(C.USAGE_MEDIA)
@@ -216,9 +230,9 @@ object MusicPlayer {
                     true
                 )
                 setHandleAudioBecomingNoisy(true)
-                setWakeMode(C.WAKE_MODE_NETWORK)
-                setSkipSilenceEnabled(MusicSettings.skipSilence.value)
-                setPlaybackSpeed(MusicSettings.playbackSpeed.value)
+                runCatching { setWakeMode(C.WAKE_MODE_NETWORK) }
+                runCatching { setSkipSilenceEnabled(MusicSettings.skipSilence.value) }
+                runCatching { setPlaybackSpeed(MusicSettings.playbackSpeed.value) }
                 addListener(playerListener)
             }
 
@@ -692,39 +706,59 @@ object MusicPlayer {
             // Local files skip YouTube lookup entirely.
             val localUri = song.localUri
             if (!localUri.isNullOrBlank()) {
-                currentHeaders = MusicWebDav.headersFor(localUri)
-                appContext?.let { MusicPlaybackService.start(it) }
-                p.setMediaItem(song.toMediaItem(localUri))
-                p.prepare()
-                applyResumePosition(p, song)
-                if (paused) p.playWhenReady = false else {
-                    p.play()
-                    startFadeIn()
-                    MusicLibrary.recordPlayed(song)
+                try {
+                    currentHeaders = MusicWebDav.headersFor(localUri)
+                    appContext?.let { MusicPlaybackService.start(it) }
+                    p.setMediaItem(song.toMediaItem(localUri))
+                    p.prepare()
+                    applyResumePosition(p, song)
+                    if (paused) p.playWhenReady = false else {
+                        p.play()
+                        startFadeIn()
+                        runCatching { MusicLibrary.recordPlayed(song) }
+                    }
+                    _state.update {
+                        it.copy(isBuffering = false, playbackSource = sourceLabel(song))
+                    }
+                    prefetchNext()
+                } catch (t: Throwable) {
+                    _state.update {
+                        it.copy(
+                            isBuffering = false,
+                            isPlaying = false,
+                            error = t.message ?: "This track couldn't be played."
+                        )
+                    }
                 }
-                _state.update {
-                    it.copy(isBuffering = false, playbackSource = sourceLabel(song))
-                }
-                prefetchNext()
                 return@launch
             }
             // A completed download is a cache-backed copy, so this also works with no network.
-            val downloaded = MusicDownloads.downloadedMediaItem(song)
+            val downloaded = runCatching { MusicDownloads.downloadedMediaItem(song) }.getOrNull()
             if (downloaded != null) {
-                currentHeaders = emptyMap()
-                appContext?.let { MusicPlaybackService.start(it) }
-                p.setMediaItem(downloaded)
-                p.prepare()
-                applyResumePosition(p, song)
-                if (paused) p.playWhenReady = false else {
-                    p.play()
-                    startFadeIn()
-                    MusicLibrary.recordPlayed(song)
+                try {
+                    currentHeaders = emptyMap()
+                    appContext?.let { MusicPlaybackService.start(it) }
+                    p.setMediaItem(downloaded)
+                    p.prepare()
+                    applyResumePosition(p, song)
+                    if (paused) p.playWhenReady = false else {
+                        p.play()
+                        startFadeIn()
+                        runCatching { MusicLibrary.recordPlayed(song) }
+                    }
+                    _state.update {
+                        it.copy(isBuffering = false, playbackSource = "Download")
+                    }
+                    prefetchNext()
+                } catch (t: Throwable) {
+                    _state.update {
+                        it.copy(
+                            isBuffering = false,
+                            isPlaying = false,
+                            error = t.message ?: "This track couldn't be played."
+                        )
+                    }
                 }
-                _state.update {
-                    it.copy(isBuffering = false, playbackSource = "Download")
-                }
-                prefetchNext()
                 return@launch
             }
             val result = runCatching { resolveTrackStream(song) }.getOrElse { Result.failure(it) }

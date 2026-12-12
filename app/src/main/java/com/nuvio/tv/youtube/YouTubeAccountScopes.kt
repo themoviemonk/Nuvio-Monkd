@@ -72,11 +72,29 @@ object YouTubeAccountScopes {
         return YouTubeServiceManager.instance()
     }
 
-    /** Makes the engine hold [scope]'s accounts if it doesn't already. */
+    /** Makes the engine hold [scope]'s accounts if it doesn't already (and self-heals if emptied). */
     fun ensure(context: Context, scope: AccountScope) {
-        if (engineScope == scope) return
+        if (engineScope == scope) {
+            val svc = signIn()
+            val signed = runCatching { svc?.isSigned == true }.getOrDefault(false)
+            if (signed) return
+            val hasSaved = !prefs(context).getString(blobKey(scope), null).isNullOrEmpty()
+            if (!hasSaved) return
+        }
         synchronized(lock) {
-            if (engineScope == scope) return
+            if (engineScope == scope) {
+                val svc = signIn() ?: return
+                val savedBlob = prefs(context).getString(blobKey(scope), null)
+                if (!savedBlob.isNullOrEmpty() && (!svc.isSigned || svc.exportAccounts().isEmpty())) {
+                    Log.i(TAG, "self-heal $scope from saved copy: ${savedBlob.length} chars")
+                    svc.importAccounts(savedBlob)
+                    selectFirstIfNoneLocked(svc)
+                    runCatching { YouTubeServiceManager.instance().invalidateCache() }
+                } else if (!svc.isSigned) {
+                    selectFirstIfNoneLocked(svc)
+                }
+                return
+            }
             switchLocked(context, scope)
         }
     }
@@ -97,6 +115,31 @@ object YouTubeAccountScopes {
             runCatching { YouTubeServiceManager.instance().invalidateCache() }
             saveLocked(context, scope)
             Log.i(TAG, "select $scope: ${describe(context)}")
+        }
+    }
+
+    /**
+     * Persists a freshly completed sign-in directly under [scope] without switching away first
+     * (so a background call from another scope while the QR code was displayed can never wipe
+     * the new token). Flushes synchronously with commit() so Process.killProcess cannot drop it.
+     */
+    fun saveAfterSignIn(context: Context, scope: AccountScope) {
+        synchronized(lock) {
+            GlobalPreferences.instance(context.applicationContext)
+            val svc = signIn() ?: return
+            selectFirstIfNoneLocked(svc)
+            val exported = svc.exportAccounts()
+            if (exported.isBlank()) {
+                Log.w(TAG, "saveAfterSignIn $scope: engine export was blank")
+                return
+            }
+            engineScope = scope
+            prefs(context).edit()
+                .putString(blobKey(scope), exported)
+                .putString(ACTIVE, scope.tag)
+                .putBoolean(INITIALISED, true)
+                .commit()
+            Log.i(TAG, "saved fresh sign-in for $scope (${exported.length} chars)")
         }
     }
 
@@ -146,8 +189,9 @@ object YouTubeAccountScopes {
         }
         // Refreshed tokens and account details arrive while a part is in use; keep its saved
         // copy current too, so the next launch doesn't restore an older token.
+        // Use commit() so Process.killProcess on TV exit never drops the token write.
         if (prefs(context).getString(blobKey(scope), null) == exported) return
-        prefs(context).edit().putString(blobKey(scope), exported).apply()
+        prefs(context).edit().putString(blobKey(scope), exported).commit()
     }
 
     /**
@@ -209,29 +253,31 @@ object YouTubeAccountScopes {
                 .putString(blobKey(AccountScope.MUSIC), current)
                 .putString(ACTIVE, AccountScope.ONETUBE.tag)
                 .putBoolean(INITIALISED, true)
-                .apply()
+                .commit()
         }
         val holder = AccountScope.entries.firstOrNull { it.tag == p.getString(ACTIVE, null) } ?: AccountScope.ONETUBE
         if (holder != scope) {
             // Keep what the engine holds (a sign-in, a profile choice, refreshed names) under its owner, then load ours.
             // Early in a launch the engine may not have read its saved accounts yet; never overwrite a copy with that.
-            svc.exportAccounts().takeIf { it.isNotEmpty() }?.let { p.edit().putString(blobKey(holder), it).apply() }
+            svc.exportAccounts().takeIf { it.isNotEmpty() }?.let { p.edit().putString(blobKey(holder), it).commit() }
             val savedBlob = p.getString(blobKey(scope), null)
             Log.i(TAG, "switch $scope: savedBlob=${savedBlob?.length ?: 0} chars")
             svc.importAccounts(savedBlob)
             selectFirstIfNoneLocked(svc)
             runCatching { YouTubeServiceManager.instance().invalidateCache() }
-            p.edit().putString(ACTIVE, scope.tag).apply()
+            p.edit().putString(ACTIVE, scope.tag).commit()
         } else {
             // Same owner as last time, but the engine can be empty for a moment while storage is
             // read (or after a crash between the import and the saved write). Fall back to the
             // saved copy so a sign-in is never silently lost at launch.
             val savedBlob = p.getString(blobKey(scope), null)
-            if (!savedBlob.isNullOrEmpty() && svc.exportAccounts().isEmpty()) {
+            if (!savedBlob.isNullOrEmpty() && (!svc.isSigned || svc.exportAccounts().isEmpty())) {
                 Log.i(TAG, "restore $scope from its saved copy: ${savedBlob.length} chars")
                 svc.importAccounts(savedBlob)
                 selectFirstIfNoneLocked(svc)
                 runCatching { YouTubeServiceManager.instance().invalidateCache() }
+            } else if (!svc.isSigned) {
+                selectFirstIfNoneLocked(svc)
             }
         }
         engineScope = scope

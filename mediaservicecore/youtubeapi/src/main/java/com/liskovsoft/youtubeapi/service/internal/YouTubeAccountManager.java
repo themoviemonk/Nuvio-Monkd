@@ -29,6 +29,7 @@ public class YouTubeAccountManager {
     private static final long ACCOUNTS_LIST_RETRY_DELAY_MS = 1_500;
     private static YouTubeAccountManager sInstance;
     private boolean mStorageSynced;
+    private volatile boolean mImportedExternally;
     private final YouTubeSignInService mSignInService;
     private final WeakHashSet<OnAccountChange> mListeners = new WeakHashSet<>();
     /**
@@ -256,6 +257,7 @@ public class YouTubeAccountManager {
 
     /** Replaces every account with the set in [data] (from {@link #exportAccounts()}; null or empty means none). */
     public synchronized void importAccounts(String data) {
+        mImportedExternally = true;
         mAccounts.clear();
 
         if (data != null && !data.isEmpty()) {
@@ -268,7 +270,12 @@ public class YouTubeAccountManager {
         onAccountChanged();
     }
 
-    private void restoreAccounts() {
+    private synchronized void restoreAccounts() {
+        // Avoid clobbering accounts that YouTubeAccountScopes already imported on startup
+        // (GlobalPreferences.setOnInit invokes init() asynchronously on a separate thread).
+        if (mImportedExternally || !mAccounts.isEmpty()) {
+            return;
+        }
         String data = getAccountManagerData();
 
         if (data != null) {

@@ -168,8 +168,10 @@ internal fun MusicNowPlayingScreen(
             return@LaunchedEffect
         }
         albumInfo = withContext(Dispatchers.IO) {
-            YtMusicRepository.trackLinks(current.videoId).getOrNull()
-                ?.let { it.albumId to it.albumName }
+            runCatching {
+                YtMusicRepository.trackLinks(current.videoId).getOrNull()
+                    ?.let { it.albumId to it.albumName }
+            }.getOrNull()
         }
     }
     val albumId = song?.albumId?.takeIf { it.isNotBlank() } ?: albumInfo?.first
@@ -350,7 +352,7 @@ internal fun MusicNowPlayingScreen(
                                 modifier = Modifier.size(300.dp),
                                 cornerRadius = 20.dp,
                                 iconSize = 72.dp,
-                                artworkPx = 1200
+                                artworkPx = 640
                             )
                         }
                     }
@@ -914,7 +916,13 @@ private fun NowSeekBar(
     ) {
         val centerY = size.height / 2f
         val clamped = progress.coerceIn(0f, 1f)
-        val knobX = (size.width * clamped).coerceIn(7.dp.toPx(), size.width - 7.dp.toPx())
+        val inset = 7.dp.toPx()
+        val maxKnobX = (size.width - inset).coerceAtLeast(inset)
+        val knobX = if (size.width <= inset * 2f) {
+            size.width * clamped
+        } else {
+            (size.width * clamped).coerceIn(inset, maxKnobX)
+        }
         drawLine(
             color = Color.White.copy(alpha = 0.16f),
             start = Offset(0f, centerY),
@@ -1149,11 +1157,15 @@ private fun LyricsPanel(
                                             if (lineFraction <= 0f) continue
                                             val left = layout.getLineLeft(lineIndex)
                                             val right = layout.getLineRight(lineIndex)
+                                            val clipRight = left + (right - left) * lineFraction
+                                            val top = layout.getLineTop(lineIndex)
+                                            val bottom = layout.getLineBottom(lineIndex)
+                                            if (clipRight <= left || bottom <= top) continue
                                             clipRect(
                                                 left = left,
-                                                top = layout.getLineTop(lineIndex),
-                                                right = left + (right - left) * lineFraction,
-                                                bottom = layout.getLineBottom(lineIndex)
+                                                top = top,
+                                                right = clipRight,
+                                                bottom = bottom
                                             ) {
                                                 drawText(
                                                     layout,

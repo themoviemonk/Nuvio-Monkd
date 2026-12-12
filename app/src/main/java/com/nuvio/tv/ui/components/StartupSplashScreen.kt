@@ -17,8 +17,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
@@ -173,8 +177,9 @@ private object StartupChimeAudio {
 /**
  * Unified full-screen TheMovieMonk cinematic startup splash:
  * - Plays the full startup chime uninterrupted (never clipped on exit).
- * - Smoothly reveals the logo + softly fading tagline underneath.
- * - Crossfades straight into Home once ready, or gently reveals a spinner on the same
+ * - Reveals the enlarged logo with a dramatic Netflix-style left-to-right light-beam wipe
+ *   and slow cinematic push-in, followed by the softly fading tagline underneath.
+ * - Crossfades dramatically into Home once ready, or gently reveals a spinner on the same
  *   screen if an older device is still loading past the intro animation.
  */
 @Composable
@@ -185,8 +190,9 @@ fun TheMovieMonkIntroSplash(
 ) {
     val context = LocalContext.current.applicationContext
     val latestIsAppReadyState = rememberUpdatedState(isAppReady)
-    val logoAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
-    val logoScale = remember { androidx.compose.animation.core.Animatable(0.88f) }
+    val wipeProgress = remember { androidx.compose.animation.core.Animatable(0f) }
+    val glowAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
+    val logoScale = remember { androidx.compose.animation.core.Animatable(0.90f) }
     val taglineAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
     val taglineOffsetY = remember { androidx.compose.animation.core.Animatable(10f) }
     val spinnerAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -203,29 +209,38 @@ fun TheMovieMonkIntroSplash(
                 StartupChimeAudio.play(context)
             }
 
-            // Smooth GPU-only reveal: logo fades/zooms in while tagline softly fades in underneath.
+            // Smooth GPU-only Netflix-style wipe reveal + ambient glow + cinematic push-in.
             coroutineScope {
                 launch {
-                    logoAlpha.animateTo(
-                        targetValue = 1f,
-                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 550)
-                    )
-                }
-                launch {
-                    logoScale.animateTo(
-                        targetValue = 1.04f,
+                    wipeProgress.animateTo(
+                        targetValue = 1.22f,
                         animationSpec = androidx.compose.animation.core.tween(
-                            durationMillis = 1800,
+                            durationMillis = 1050,
                             easing = androidx.compose.animation.core.FastOutSlowInEasing
                         )
                     )
                 }
                 launch {
-                    delay(360L)
+                    glowAlpha.animateTo(
+                        targetValue = 1f,
+                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 900)
+                    )
+                }
+                launch {
+                    logoScale.animateTo(
+                        targetValue = 1.06f,
+                        animationSpec = androidx.compose.animation.core.tween(
+                            durationMillis = 2000,
+                            easing = androidx.compose.animation.core.FastOutSlowInEasing
+                        )
+                    )
+                }
+                launch {
+                    delay(620L)
                     coroutineScope {
                         launch {
                             taglineAlpha.animateTo(
-                                targetValue = 0.85f,
+                                targetValue = 0.88f,
                                 animationSpec = androidx.compose.animation.core.tween(durationMillis = 700)
                             )
                         }
@@ -242,9 +257,9 @@ fun TheMovieMonkIntroSplash(
                 }
             }
 
-            // Let the chime resolve naturally before fading into Home (160 + 1800 + 750 = ~2.71s,
-            // so the final ~250ms chime tail blends right over the 400ms crossfade).
-            delay(750L)
+            // Let the chime resolve naturally before fading into Home (160 + 2000 + 550 = ~2.71s,
+            // so the final ~250ms chime tail blends right over the dramatic exit crossfade).
+            delay(550L)
 
             // If an older device is still loading Home, softly show a subtle spinner on the
             // same unified screen until Home is ready (capped so it can never hang).
@@ -260,10 +275,24 @@ fun TheMovieMonkIntroSplash(
                 }
             }
 
-            screenAlpha.animateTo(
-                targetValue = 0f,
-                animationSpec = androidx.compose.animation.core.tween(durationMillis = 400)
-            )
+            // Signature Netflix-style final push-in while crossfading straight into Home.
+            coroutineScope {
+                launch {
+                    logoScale.animateTo(
+                        targetValue = 1.15f,
+                        animationSpec = androidx.compose.animation.core.tween(
+                            durationMillis = 420,
+                            easing = androidx.compose.animation.core.FastOutSlowInEasing
+                        )
+                    )
+                }
+                launch {
+                    screenAlpha.animateTo(
+                        targetValue = 0f,
+                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 420)
+                    )
+                }
+            }
         } finally {
             onFinished()
         }
@@ -276,6 +305,22 @@ fun TheMovieMonkIntroSplash(
             .background(Color.Black),
         contentAlignment = Alignment.Center
     ) {
+        // Subtle cinematic orange-crimson spotlight bloom behind the logo
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = glowAlpha.value * 0.32f }
+                .background(
+                    Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0f to Color(0xFFF24E1E),
+                            0.35f to Color(0xFF8B1D0E),
+                            0.72f to Color.Transparent
+                        )
+                    )
+                )
+        )
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
@@ -284,19 +329,57 @@ fun TheMovieMonkIntroSplash(
                 painter = androidx.compose.ui.res.painterResource(id = R.drawable.livetv_wordmark_iptv),
                 contentDescription = com.nuvio.tv.livetv.branding.LiveTvBranding.APP_NAME,
                 modifier = Modifier
-                    .height(110.dp)
+                    .height(148.dp)
                     .graphicsLayer {
-                        alpha = logoAlpha.value
                         scaleX = logoScale.value
                         scaleY = logoScale.value
+                    }
+                    .drawWithContent {
+                        val progress = wipeProgress.value
+                        val revealRight = (size.width * progress.coerceIn(0f, 1f))
+                        if (revealRight > 0f) {
+                            clipRect(left = 0f, top = 0f, right = revealRight, bottom = size.height) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
+                        // Dramatic Netflix-style leading-edge light sweep during the wipe
+                        if (progress in 0.01f..1.20f) {
+                            val beamWidth = (size.width * 0.20f).coerceAtLeast(1f)
+                            val beamCenter = size.width * progress
+                            val beamLeft = beamCenter - beamWidth * 0.65f
+                            val beamRight = beamCenter + beamWidth * 0.35f
+                            val edgeFade = when {
+                                progress < 0.12f -> progress / 0.12f
+                                progress > 0.92f -> ((1.20f - progress) / 0.28f).coerceIn(0f, 1f)
+                                else -> 1f
+                            }
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colorStops = arrayOf(
+                                        0f to Color.Transparent,
+                                        0.55f to Color(0xFFF24E1E).copy(alpha = 0.55f * edgeFade),
+                                        0.82f to Color.White.copy(alpha = 0.85f * edgeFade),
+                                        1f to Color.Transparent
+                                    ),
+                                    startX = beamLeft,
+                                    endX = beamRight
+                                ),
+                                topLeft = Offset(beamLeft.coerceAtLeast(0f), 0f),
+                                size = Size(
+                                    width = (beamRight.coerceAtMost(size.width) - beamLeft.coerceAtLeast(0f))
+                                        .coerceAtLeast(0f),
+                                    height = size.height
+                                )
+                            )
+                        }
                     },
                 contentScale = ContentScale.Fit
             )
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             androidx.tv.material3.Text(
                 text = com.nuvio.tv.livetv.branding.LiveTvBranding.TAGLINE,
-                color = Color(0xFFC8CDD7),
-                fontSize = 16.sp,
+                color = Color(0xFFD6DBE4),
+                fontSize = 18.sp,
                 modifier = Modifier.graphicsLayer {
                     alpha = taglineAlpha.value
                     translationY = taglineOffsetY.value

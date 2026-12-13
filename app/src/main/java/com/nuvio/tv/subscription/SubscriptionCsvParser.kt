@@ -24,7 +24,7 @@ object SubscriptionCsvParser {
     )
 
     fun normalizeCode(code: String): String {
-        return code.trim().replace(Regex("\\s+"), " ").uppercase(Locale.ENGLISH)
+        return code.trim().replace(Regex("[\\s-]+"), "").uppercase(Locale.ENGLISH)
     }
 
     fun parseExpiryDate(raw: String): LocalDate? {

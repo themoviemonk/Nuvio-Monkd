@@ -60,7 +60,12 @@ data class RemoteProvisioningConfig(
             return normalized.isEmpty() ||
                 normalized.equals("ACTIVE", ignoreCase = true) ||
                 normalized.equals("ON", ignoreCase = true) ||
-                normalized.equals("ENABLED", ignoreCase = true)
+                normalized.equals("ENABLED", ignoreCase = true) ||
+                normalized.equals("YES", ignoreCase = true) ||
+                normalized.equals("TRUE", ignoreCase = true) ||
+                normalized == "1" ||
+                normalized.equals("OK", ignoreCase = true) ||
+                normalized.equals("LIVE", ignoreCase = true)
         }
 }
 

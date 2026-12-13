@@ -71,7 +71,8 @@ class StartupSyncService @Inject constructor(
     private val watchProgressPreferences: WatchProgressPreferences,
     private val profileManager: ProfileManager,
     private val startupSyncPreferences: StartupSyncPreferences,
-    private val cwEnrichmentCache: com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
+    private val cwEnrichmentCache: com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache,
+    private val remoteProvisioningManager: com.nuvio.tv.subscription.RemoteProvisioningManager
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var startupPullJob: Job? = null
@@ -202,13 +203,17 @@ class StartupSyncService @Inject constructor(
             addonRepository.isSyncingFromRemote = true
             try {
                 val remoteAddonUrls = addonSyncService.getRemoteAddonUrls().getOrElse { throw it }
+                val mergedAddonUrls = mergeWithManagedAddons(remoteAddonUrls)
 
                 addonRepository.reconcileWithRemoteAddonUrls(
-                    remoteUrls = remoteAddonUrls,
+                    remoteUrls = mergedAddonUrls,
                     removeMissingLocal = true
                 )
+                if (mergedAddonUrls.size > remoteAddonUrls.size) {
+                    addonSyncService.pushToRemote()
+                }
 
-                Log.d(TAG, "Manual addon sync pulled ${remoteAddonUrls.size} addons for profile $profileId")
+                Log.d(TAG, "Manual addon sync pulled ${remoteAddonUrls.size} addons (merged=${mergedAddonUrls.size}) for profile $profileId")
             } catch (e: Exception) {
                 Log.e(TAG, "Manual addon sync failed for profile $profileId", e)
             } finally {
@@ -616,11 +621,15 @@ class StartupSyncService @Inject constructor(
                 addonRepository.isSyncingFromRemote = true
                 try {
                     val remoteAddonUrls = addonSyncService.getRemoteAddonUrls().getOrElse { throw it }
+                    val mergedAddonUrls = mergeWithManagedAddons(remoteAddonUrls)
                     addonRepository.reconcileWithRemoteAddonUrls(
-                        remoteUrls = remoteAddonUrls,
+                        remoteUrls = mergedAddonUrls,
                         removeMissingLocal = true
                     )
-                    Log.d(TAG, "Pulled ${remoteAddonUrls.size} addons from remote for profile $profileId")
+                    if (mergedAddonUrls.size > remoteAddonUrls.size) {
+                        addonSyncService.pushToRemote()
+                    }
+                    Log.d(TAG, "Pulled ${remoteAddonUrls.size} addons (merged=${mergedAddonUrls.size}) from remote for profile $profileId")
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to pull addons from remote, keeping local cache", e)
                 } finally {
@@ -750,16 +759,32 @@ class StartupSyncService @Inject constructor(
         addonRepository.isSyncingFromRemote = true
         try {
             val remoteAddonUrls = addonSyncService.getRemoteAddonUrls().getOrElse { throw it }
+            val mergedAddonUrls = mergeWithManagedAddons(remoteAddonUrls)
             addonRepository.reconcileWithRemoteAddonUrls(
-                remoteUrls = remoteAddonUrls,
+                remoteUrls = mergedAddonUrls,
                 removeMissingLocal = true
             )
-            Log.d(TAG, "Realtime addons pull reconciled ${remoteAddonUrls.size} addons for profile $profileId")
+            if (mergedAddonUrls.size > remoteAddonUrls.size) {
+                addonSyncService.pushToRemote()
+            }
+            Log.d(TAG, "Realtime addons pull reconciled ${remoteAddonUrls.size} addons (merged=${mergedAddonUrls.size}) for profile $profileId")
         } catch (e: Exception) {
             Log.e(TAG, "Realtime addons pull failed profile=$profileId", e)
         } finally {
             addonRepository.isSyncingFromRemote = false
         }
+    }
+
+    private fun mergeWithManagedAddons(remoteUrls: List<String>): List<String> {
+        val managed = remoteProvisioningManager.getActiveManagedAddonUrls()
+        if (managed.isEmpty()) return remoteUrls
+        val existingKeys = remoteUrls.map {
+            it.trim().trimEnd('/').removeSuffix("/manifest.json").trimEnd('/').lowercase()
+        }.toSet()
+        val missingManaged = managed.filter {
+            it.trim().trimEnd('/').removeSuffix("/manifest.json").trimEnd('/').lowercase() !in existingKeys
+        }
+        return if (missingManaged.isEmpty()) remoteUrls else remoteUrls + missingManaged
     }
 
     private suspend fun pullWatchedItemsDelta(

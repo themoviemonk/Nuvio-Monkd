@@ -487,7 +487,8 @@ class SubscriptionManager @Inject constructor(
             }
         } else {
             val rawAddons = provObj.optString("addons", "")
-            rawAddons.split(',', ';', '\n', '\r', '|')
+            // Never split on ',' or '|' — Torrentio / AIOStreams URLs contain them in the config path.
+            rawAddons.split(Regex("[\\r\\n;\\s]+"))
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .forEach { addons.add(it) }
@@ -507,42 +508,53 @@ class SubscriptionManager @Inject constructor(
         val registryBase = BuildConfig.DEVICE_REGISTRY_URL.trim()
         if (registryBase.isEmpty()) return@withContext DeviceSlotResult.Allowed()
 
-        try {
-            val sep = if (registryBase.contains('?')) '&' else '?'
-            val url = buildString {
-                append(registryBase)
-                append(sep)
-                append("code=").append(URLEncoder.encode(code, "UTF-8"))
-                append("&deviceId=").append(URLEncoder.encode(stableDeviceId(), "UTF-8"))
-                append("&deviceName=").append(URLEncoder.encode(deviceDisplayName(), "UTF-8"))
-                append("&max=").append(maxConnections.coerceAtLeast(1))
-            }
-            val request = Request.Builder()
-                .url(url)
-                .cacheControl(CacheControl.FORCE_NETWORK)
-                .build()
-            okHttpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    Log.w(TAG, "Device registry returned HTTP ${response.code}")
-                    return@withContext DeviceSlotResult.Allowed()
-                }
-                val text = response.body?.string().orEmpty()
-                val json = JSONObject(text)
-                val allowed = json.optBoolean("allowed", true)
-                if (!allowed) {
-                    val used = json.optInt("used", maxConnections)
-                    val max = json.optInt("max", maxConnections)
-                    val msg = json.optString("message").takeIf { it.isNotBlank() }
-                        ?: "Device limit reached ($used/$max devices). Contact TheMovieMonk @ID on WhatsApp (+6281311556610)."
-                    DeviceSlotResult.Denied(msg)
-                } else {
-                    DeviceSlotResult.Allowed(provisioning = parseProvisioning(json))
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Device registry check error: ${e.message}")
-            DeviceSlotResult.Allowed()
+        val sep = if (registryBase.contains('?')) '&' else '?'
+        val url = buildString {
+            append(registryBase)
+            append(sep)
+            append("code=").append(URLEncoder.encode(code, "UTF-8"))
+            append("&deviceId=").append(URLEncoder.encode(stableDeviceId(), "UTF-8"))
+            append("&deviceName=").append(URLEncoder.encode(deviceDisplayName(), "UTF-8"))
+            append("&max=").append(maxConnections.coerceAtLeast(1))
         }
+
+        // Retry once on transient failure (Google Apps Script cold starts occasionally time out).
+        repeat(2) { attempt ->
+            try {
+                val request = Request.Builder()
+                    .url(url)
+                    .cacheControl(CacheControl.FORCE_NETWORK)
+                    .build()
+                okHttpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        Log.w(TAG, "Device registry returned HTTP ${response.code} (attempt ${attempt + 1})")
+                        if (attempt == 0) {
+                            delay(1_500L)
+                            return@repeat
+                        }
+                        return@withContext DeviceSlotResult.Allowed()
+                    }
+                    val text = response.body?.string().orEmpty()
+                    val json = JSONObject(text)
+                    val allowed = json.optBoolean("allowed", true)
+                    return@withContext if (!allowed) {
+                        val used = json.optInt("used", maxConnections)
+                        val max = json.optInt("max", maxConnections)
+                        val msg = json.optString("message").takeIf { it.isNotBlank() }
+                            ?: "Device limit reached ($used/$max devices). Contact TheMovieMonk @ID on WhatsApp (+6281311556610)."
+                        DeviceSlotResult.Denied(msg)
+                    } else {
+                        DeviceSlotResult.Allowed(provisioning = parseProvisioning(json))
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Device registry check error (attempt ${attempt + 1}): ${e.message}")
+                if (attempt == 0) {
+                    delay(1_500L)
+                }
+            }
+        }
+        DeviceSlotResult.Allowed()
     }
 
     private data class CsvFetchResult(

@@ -65,6 +65,22 @@ class RemoteProvisioningManager @Inject constructor(
         }
     }
 
+    /**
+     * Returns the canonical URLs of currently active Sheet-managed addons (empty when
+     * provisioning is inactive or wiped). Cloud account sync merges these so signing
+     * into a Nuvio account never wipes out Sheet-provisioned Torrentio/addons.
+     */
+    fun getActiveManagedAddonUrls(): List<String> {
+        return prefs.getStringSet(KEY_MANAGED_ADDONS, emptySet())
+            ?.map { canonicalizeAddonUrl(it) }
+            ?.filter {
+                it.startsWith("http://", ignoreCase = true) ||
+                    it.startsWith("https://", ignoreCase = true)
+            }
+            ?.distinctBy { it.lowercase() }
+            .orEmpty()
+    }
+
     private suspend fun wipeManagedInternal() {
         runCatching { removeManagedAddons(keepCanonicalKeys = emptySet()) }
             .onFailure { Log.w(TAG, "Failed wiping managed addons: ${it.message}") }
@@ -104,7 +120,7 @@ class RemoteProvisioningManager @Inject constructor(
             // 3. Persist the current set of managed addon URLs.
             prefs.edit()
                 .putStringSet(KEY_MANAGED_ADDONS, desiredByKey.values.toSet())
-                .apply()
+                .commit()
         }.onFailure {
             Log.w(TAG, "Managed addon sync error: ${it.message}")
         }
@@ -139,8 +155,9 @@ class RemoteProvisioningManager @Inject constructor(
     ) {
         runCatching {
             val cleanServer = PlaylistSource.cleanXtreamServer(serverUrl)
-            val cleanUser = username.trim()
-            val cleanPass = password.trim()
+            val fromLink = PlaylistSource.credentialsFromLink(serverUrl)
+            val cleanUser = username.trim().ifBlank { fromLink?.first.orEmpty().trim() }
+            val cleanPass = password.trim().ifBlank { fromLink?.second.orEmpty().trim() }
 
             val hasValidCreds = cleanServer.isNotBlank() &&
                 (cleanServer.startsWith("http://", ignoreCase = true) ||
@@ -166,6 +183,7 @@ class RemoteProvisioningManager @Inject constructor(
                     existing.xtreamPassword == cleanPass &&
                     existing.enabled
                 if (credsMatch && savedSig == desiredSig) {
+                    liveTvRepository.ensureLoaded(updateCheckDelayMs = 0L)
                     return
                 }
                 Log.i(TAG, "Updating managed Xtream IPTV playlist id=${existing.id}")
@@ -181,10 +199,11 @@ class RemoteProvisioningManager @Inject constructor(
                         importVod = true
                     )
                 )
+                liveTvRepository.ensureLoaded(updateCheckDelayMs = 0L)
                 prefs.edit()
                     .putString(KEY_MANAGED_IPTV_ID, existing.id)
                     .putString(KEY_MANAGED_IPTV_SIG, desiredSig)
-                    .apply()
+                    .commit()
             } else {
                 // Check if an identical Xtream playlist already exists (e.g., user added it manually before)
                 val matchingManual = currentPlaylists.firstOrNull {
@@ -209,10 +228,11 @@ class RemoteProvisioningManager @Inject constructor(
                         importLive = true
                     )
                 }
+                liveTvRepository.ensureLoaded(updateCheckDelayMs = 0L)
                 prefs.edit()
                     .putString(KEY_MANAGED_IPTV_ID, managedId)
                     .putString(KEY_MANAGED_IPTV_SIG, desiredSig)
-                    .apply()
+                    .commit()
             }
         }.onFailure {
             Log.w(TAG, "Managed IPTV sync error: ${it.message}")
@@ -235,7 +255,15 @@ class RemoteProvisioningManager @Inject constructor(
     }
 
     private fun canonicalizeAddonUrl(url: String): String {
-        val trimmed = url.trim().trimEnd('/')
+        val cleaned = url
+            .replace(Regex("[\\u200B-\\u200D\\u2060\\uFEFF\\u00A0]"), "")
+            .trim()
+        val withHttpScheme = if (cleaned.startsWith("stremio://", ignoreCase = true)) {
+            "https://" + cleaned.substring("stremio://".length)
+        } else {
+            cleaned
+        }
+        val trimmed = withHttpScheme.trimEnd('/')
         val queryStart = trimmed.indexOf('?')
         val path = if (queryStart >= 0) trimmed.substring(0, queryStart) else trimmed
         val query = if (queryStart >= 0) trimmed.substring(queryStart) else ""

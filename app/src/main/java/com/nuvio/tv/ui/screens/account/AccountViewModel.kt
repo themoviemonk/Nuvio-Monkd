@@ -86,6 +86,7 @@ class AccountViewModel @Inject constructor(
     private val profileManager: ProfileManager,
     private val authDiagnosticReportRepository: AuthDiagnosticReportRepository,
     private val serverConfiguration: ServerConfiguration,
+    private val remoteProvisioningManager: com.nuvio.tv.subscription.RemoteProvisioningManager,
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -743,11 +744,22 @@ class AccountViewModel @Inject constructor(
 
             addonRepository.isSyncingFromRemote = true
             val remoteAddonUrls = addonSyncService.getRemoteAddonUrls().getOrElse { throw it }
+            val managedAddonUrls = remoteProvisioningManager.getActiveManagedAddonUrls()
+            val remoteKeys = remoteAddonUrls.map {
+                it.trim().trimEnd('/').removeSuffix("/manifest.json").trimEnd('/').lowercase()
+            }.toSet()
+            val missingManaged = managedAddonUrls.filter {
+                it.trim().trimEnd('/').removeSuffix("/manifest.json").trimEnd('/').lowercase() !in remoteKeys
+            }
+            val mergedAddonUrls = if (missingManaged.isEmpty()) remoteAddonUrls else remoteAddonUrls + missingManaged
             addonRepository.reconcileWithRemoteAddonUrls(
-                remoteUrls = remoteAddonUrls,
+                remoteUrls = mergedAddonUrls,
                 removeMissingLocal = true
             )
             addonRepository.isSyncingFromRemote = false
+            if (missingManaged.isNotEmpty()) {
+                addonSyncService.pushToRemote()
+            }
 
             val isTraktConnected = traktAuthDataStore.isEffectivelyAuthenticated.first()
             val shouldUseSupabaseWatchProgressSync = watchProgressSyncService.shouldUseSupabaseWatchProgressSync(profileId)

@@ -98,6 +98,12 @@
             android:authorities="${applicationId}.launcherimg"
             android:exported="true" />
 
+        <!-- MovieMonk Launcher bridge: exposes read-only client name & expiry status to MovieMonk Launcher. -->
+        <provider
+            android:name=".subscription.SubscriptionStatusProvider"
+            android:authorities="${applicationId}.subscription"
+            android:exported="true" />
+
         <receiver
             android:name=".core.sync.androidtv.TvChannelBootReceiver"
             android:exported="true">

@@ -849,7 +849,12 @@ open class MainActivity : ComponentActivity() {
                     // profile selection and the home content
                     Box(modifier = Modifier.fillMaxSize()) {
                     var activeContentSplashHolding by remember { mutableStateOf(true) }
+                    // Keep the main UI thread 100% dedicated to the 2.8s Netflix-style splash
+                    // animation so HomeScreen composition/layout never freezes or stutters it.
+                    // Once the logo finishes animating and sits still, Home mounts cleanly underneath.
+                    var allowMainContentMount by remember { mutableStateOf(!showBrandIntro) }
 
+                    if (allowMainContentMount) {
                     when (val subState = subscriptionState) {
                         is com.nuvio.tv.subscription.SubscriptionState.Checking -> {
                             com.nuvio.tv.subscription.SubscriptionCheckingScreen()
@@ -1571,7 +1576,8 @@ open class MainActivity : ComponentActivity() {
                     }
                         }
                     }
-                    val isIntroAppReady = when (subscriptionState) {
+                    }
+                    val isIntroAppReady = allowMainContentMount && when (subscriptionState) {
                         is com.nuvio.tv.subscription.SubscriptionState.Checking -> false
                         is com.nuvio.tv.subscription.SubscriptionState.NeedsActivation,
                         is com.nuvio.tv.subscription.SubscriptionState.Locked -> true
@@ -1580,7 +1586,11 @@ open class MainActivity : ComponentActivity() {
                     if (showBrandIntro) {
                         com.nuvio.tv.ui.components.TheMovieMonkIntroSplash(
                             isAppReady = isIntroAppReady,
-                            onFinished = { showBrandIntro = false }
+                            onAnimationSettled = { allowMainContentMount = true },
+                            onFinished = {
+                                allowMainContentMount = true
+                                showBrandIntro = false
+                            }
                         )
                     }
                     }

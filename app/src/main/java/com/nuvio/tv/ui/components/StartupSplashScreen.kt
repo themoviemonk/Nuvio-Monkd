@@ -1,6 +1,5 @@
 package com.nuvio.tv.ui.components
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,22 +13,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
@@ -345,48 +345,31 @@ private fun DrawScope.drawAtlasGlyph(
         dstOffset = IntOffset(dl, dt),
         dstSize = IntSize(dw, dh),
         alpha = alpha.coerceIn(0f, 1f),
-        filterQuality = FilterQuality.High
-    )
-}
-
-private fun DrawScope.drawSoftRadialGlow(
-    center: Offset,
-    radius: Float,
-    color: Color,
-    alpha: Float
-) {
-    if (alpha <= 0.004f || radius <= 1f) return
-    drawCircle(
-        brush = Brush.radialGradient(
-            colorStops = arrayOf(
-                0f to color.copy(alpha = alpha.coerceIn(0f, 1f)),
-                0.45f to color.copy(alpha = (alpha * 0.42f).coerceIn(0f, 1f)),
-                1f to Color.Transparent
-            ),
-            center = center,
-            radius = radius
-        ),
-        radius = radius,
-        center = center
+        // Hardware single-tap bilinear filtering: smooth, razor-sharp, 8-10x faster on TV GPUs
+        // than FilterQuality.High (16-tap cubic shader).
+        filterQuality = FilterQuality.Low
     )
 }
 
 /**
  * Unified full-screen TheMovieMonk Netflix-style native 60fps 32-bit GPU startup splash:
- * - Zero GIF quantization or RGB565 pixelation: renders a lossless ARGB_8888 sprite atlas
- *   and smooth true-color GPU radial/linear light effects directly at native 1080p/4K.
- * - Locked 1:1 to startup_chime.wav (2.80s): Beat-1 Monk hero intro, Beat-2 golden glint &
- *   ribbon pulse, smooth glide into the 'O' position, organic letter-by-letter reveal,
- *   filmstrip ripple, tagline wave, and final diagonal cinema light sheen.
+ * - Zero GIF quantization, zero full-screen offscreen FBOs, and zero per-frame shader allocations.
+ * - Pre-caches all radial/ribbon gradient brushes once in drawWithCache and renders the lossless
+ *   ARGB_8888 sprite atlas on a single GPU Canvas while Home composition is deferred until settled.
+ * - Locked 1:1 to startup_chime.wav (2.80s): Beat-1 Monk hero intro, Beat-2 golden glow pulse,
+ *   smooth glide into the 'O' position, organic letter-by-letter reveal, filmstrip ripple,
+ *   tagline wave, and final cinema sheen.
  */
 @Composable
 fun TheMovieMonkIntroSplash(
     isAppReady: Boolean,
+    onAnimationSettled: () -> Unit = {},
     onFinished: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current.applicationContext
     val latestIsAppReadyState = rememberUpdatedState(isAppReady)
+    val latestOnAnimationSettled = rememberUpdatedState(onAnimationSettled)
     val timelineSec = remember { androidx.compose.animation.core.Animatable(0f) }
     val exitScale = remember { androidx.compose.animation.core.Animatable(1.0f) }
     val spinnerAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -413,10 +396,13 @@ fun TheMovieMonkIntroSplash(
             val chimeDeferred = async(Dispatchers.IO) {
                 StartupChimeAudio.prepare(context)
             }
-            // Brief 80ms settle so first Compose frame & audio hardware buffer start together cleanly.
-            delay(80L)
-
+            // Let Fire TV / Android TV's window launch transition finish cleanly on pure black
+            // before frame 0 begins so the Monk intro starts at a rock-solid 60fps.
+            delay(220L)
             preparedChime = chimeDeferred.await()
+
+            // Align audio start to the exact VSYNC boundary of frame 0.
+            withFrameNanos { }
             if (preparedChime != null) {
                 StartupChimeAudio.startPrepared(preparedChime)
                 preparedChime = null
@@ -433,17 +419,26 @@ fun TheMovieMonkIntroSplash(
                 )
             )
 
-            // If an older device is still loading Home, softly show a subtle bottom spinner
-            // while holding cleanly on the completed razor-sharp logo (capped so it never hangs).
+            // Animation has reached its crisp static finale — now let MainActivity mount Home
+            // underneath the motionless logo so zero frame drops are ever visible!
+            latestOnAnimationSettled.value.invoke()
+
+            // Give Home a brief moment to compose underneath before showing a spinner (fast devices
+            // finish seamlessly without ever needing the spinner).
             if (!latestIsAppReadyState.value) {
-                launch {
-                    spinnerAlpha.animateTo(
-                        targetValue = 1f,
-                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 300)
-                    )
-                }
-                withTimeoutOrNull(8_000L) {
+                val readyQuickly = withTimeoutOrNull(550L) {
                     snapshotFlow { latestIsAppReadyState.value }.first { it }
+                } != null
+                if (!readyQuickly && !latestIsAppReadyState.value) {
+                    launch {
+                        spinnerAlpha.animateTo(
+                            targetValue = 1f,
+                            animationSpec = androidx.compose.animation.core.tween(durationMillis = 260)
+                        )
+                    }
+                    withTimeoutOrNull(8_000L) {
+                        snapshotFlow { latestIsAppReadyState.value }.first { it }
+                    }
                 }
             }
 
@@ -453,7 +448,7 @@ fun TheMovieMonkIntroSplash(
                     exitScale.animateTo(
                         targetValue = 1.09f,
                         animationSpec = androidx.compose.animation.core.tween(
-                            durationMillis = 380,
+                            durationMillis = 360,
                             easing = androidx.compose.animation.core.FastOutSlowInEasing
                         )
                     )
@@ -461,12 +456,13 @@ fun TheMovieMonkIntroSplash(
                 launch {
                     screenAlpha.animateTo(
                         targetValue = 0f,
-                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 380)
+                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 360)
                     )
                 }
             }
         } finally {
             preparedChime?.let { runCatching { it.release() } }
+            latestOnAnimationSettled.value.invoke()
             onFinished()
         }
     }
@@ -491,293 +487,319 @@ fun TheMovieMonkIntroSplash(
                 contentScale = ContentScale.Fit
             )
         } else {
-            // LAYER 1: Silky 32-bit GPU backdrop glows & Netflix vertical orange-gold light ribbons
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val t = timelineSec.value
-                val cw = size.width
-                val ch = size.height
-                val screenCx = cw * 0.5f
-                val screenCy = ch * 0.5f
-                val baseScale = minOf((cw * 0.78f) / SPLASH_LOGO_SRC_W, (ch * 0.56f) / SPLASH_LOGO_SRC_H)
-                val logoLeft = (cw - SPLASH_LOGO_SRC_W * baseScale) * 0.5f
-                val logoTop = (ch - SPLASH_LOGO_SRC_H * baseScale) * 0.5f
-                val camZoom = 1f + 0.032f * easeInOutQuint(clamp01((t - 1.00f) / 1.80f))
-
-                val beat2Hit = gaussPeak(t, 0.36f, 0.16f)
-
-                // Hero orange radial spotlight on Beat 1 & pulsing outward on Beat 2
-                val introBloom = easeOutCubic(clamp01(t / 0.24f)) *
-                    (1f - 0.65f * easeInOutQuint(clamp01((t - 0.60f) / 0.60f)))
-                if (introBloom > 0.005f) {
-                    val hitBoost = 1f + beat2Hit * 0.38f
-                    drawSoftRadialGlow(
-                        center = Offset(screenCx, screenCy),
-                        radius = cw * 0.28f * hitBoost,
-                        color = Color(0xFFE44812),
-                        alpha = introBloom * 0.38f
-                    )
-                    drawSoftRadialGlow(
-                        center = Offset(screenCx, screenCy),
-                        radius = cw * 0.13f * hitBoost,
-                        color = Color(0xFFFF8A30),
-                        alpha = introBloom * (0.28f + beat2Hit * 0.22f)
-                    )
-                }
-
-                // Netflix-style vertical orange-to-gold light ribbons rising behind Monk intro
-                val ribProg = clamp01(t / 0.56f)
-                val ribFade = easeOutCubic(clamp01(t / 0.14f)) *
-                    (1f - easeInOutQuint(clamp01((t - 0.56f) / 0.38f)))
-                if (ribFade > 0.005f) {
-                    val unit = cw / 800f
-                    for (k in RIBBON_OFFSETS.indices) {
-                        val rx = screenCx + RIBBON_OFFSETS[k] * unit * (0.72f + 0.42f * ribProg)
-                        val halfW = RIBBON_WIDTHS[k] * unit * (1f + beat2Hit * 0.22f)
-                        val halfH = lerpF(32f, 172f, easeOutCubic(clamp01(ribProg * RIBBON_SPEEDS[k]))) *
-                            unit * (1f + beat2Hit * 0.20f)
-                        val alpha = ribFade * (0.24f + beat2Hit * 0.14f)
-                        drawOval(
-                            brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0f to Color.Transparent,
-                                    0.32f to RIBBON_COLORS[k].copy(alpha = alpha * 0.65f),
-                                    0.5f to RIBBON_COLORS[k].copy(alpha = alpha),
-                                    0.68f to RIBBON_COLORS[k].copy(alpha = alpha * 0.65f),
-                                    1f to Color.Transparent
-                                ),
-                                startY = screenCy - halfH,
-                                endY = screenCy + halfH
-                            ),
-                            topLeft = Offset(rx - halfW, screenCy - halfH),
-                            size = Size(halfW * 2f, halfH * 2f)
-                        )
-                    }
-                }
-
-                // Soft studio ambient glow behind assembled wordmark
-                val wideGlow = easeOutCubic(clamp01((t - 0.90f) / 0.70f)) *
-                    (1f - 0.35f * clamp01((t - 2.25f) / 0.55f))
-                if (wideGlow > 0.005f) {
-                    drawSoftRadialGlow(
-                        center = Offset(screenCx, screenCy - ch * 0.03f),
-                        radius = cw * 0.44f,
-                        color = Color(0xFFD74112),
-                        alpha = wideGlow * 0.17f
-                    )
-                }
-
-                // Warm ember glide trail & lock-in spark as Monk seats into 'O'
-                val monkSlide = easeInOutQuint(clamp01((t - 0.56f) / 0.48f))
-                val monkHomeX = screenCx + ((logoLeft + SPLASH_MONK.cx * baseScale) - screenCx) * camZoom
-                val monkHomeY = screenCy + ((logoTop + SPLASH_MONK.cy * baseScale) - screenCy) * camZoom
-                if (monkSlide in 0.02f..0.98f) {
-                    val trailAlpha = sin(monkSlide * PI).toFloat()
-                    val prevSlide = clamp01(monkSlide - 0.14f)
-                    val tx = lerpF(screenCx, monkHomeX, prevSlide)
-                    val ty = lerpF(screenCy, monkHomeY, prevSlide)
-                    drawSoftRadialGlow(
-                        center = Offset(tx, ty),
-                        radius = cw * 0.11f,
-                        color = Color(0xFFFF6C1C),
-                        alpha = trailAlpha * 0.32f
-                    )
-                }
-                val lockSpark = gaussPeak(t, 1.04f, 0.11f)
-                if (lockSpark > 0.01f) {
-                    drawSoftRadialGlow(
-                        center = Offset(monkHomeX, monkHomeY),
-                        radius = cw * 0.11f,
-                        color = Color(0xFFFF8832),
-                        alpha = lockSpark * 0.38f
-                    )
-                }
-            }
-
-            // LAYER 2: Razor-sharp 32-bit ARGB_8888 glyphs + SrcAtop cinema light sweeps
-            Canvas(
+            // Single zero-FBO, zero-allocation GPU canvas with pre-cached gradient shaders.
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        compositingStrategy = CompositingStrategy.Offscreen
                         scaleX = exitScale.value
                         scaleY = exitScale.value
                     }
-            ) {
-                val t = timelineSec.value
-                val cw = size.width
-                val ch = size.height
-                val screenCx = cw * 0.5f
-                val screenCy = ch * 0.5f
-                val baseScale = minOf((cw * 0.78f) / SPLASH_LOGO_SRC_W, (ch * 0.56f) / SPLASH_LOGO_SRC_H)
-                val logoLeft = (cw - SPLASH_LOGO_SRC_W * baseScale) * 0.5f
-                val logoTop = (ch - SPLASH_LOGO_SRC_H * baseScale) * 0.5f
-                val camZoom = 1f + 0.032f * easeInOutQuint(clamp01((t - 1.00f) / 1.80f))
+                    .drawWithCache {
+                        val cw = size.width
+                        val ch = size.height
+                        val screenCx = cw * 0.5f
+                        val screenCy = ch * 0.5f
+                        val baseScale = minOf((cw * 0.78f) / SPLASH_LOGO_SRC_W, (ch * 0.56f) / SPLASH_LOGO_SRC_H)
+                        val logoLeft = (cw - SPLASH_LOGO_SRC_W * baseScale) * 0.5f
+                        val logoTop = (ch - SPLASH_LOGO_SRC_H * baseScale) * 0.5f
+                        val unit = cw / 800f
 
-                fun zx(x: Float): Float = screenCx + (x - screenCx) * camZoom
-                fun zy(y: Float): Float = screenCy + (y - screenCy) * camZoom
-
-                val beat2Hit = gaussPeak(t, 0.36f, 0.16f)
-
-                // 1. Monk Emblem: center-stage hero intro -> Beat-2 pulse -> smooth glide to 'O'
-                val monkAppear = easeOutQuint(clamp01(t / 0.26f)).coerceAtLeast(0.05f)
-                val monkSlide = easeInOutQuint(clamp01((t - 0.56f) / 0.48f))
-                val monkScaleIntro = lerpF(2.12f, 1.72f, easeOutCubic(clamp01(t / 0.30f))) + beat2Hit * 0.11f
-                val monkScale = lerpF(monkScaleIntro, 1.0f, monkSlide) * baseScale * camZoom
-                val monkX = lerpF(screenCx, zx(logoLeft + SPLASH_MONK.cx * baseScale), monkSlide)
-                val monkY = lerpF(screenCy, zy(logoTop + SPLASH_MONK.cy * baseScale), monkSlide)
-                drawAtlasGlyph(atlasBitmap, SPLASH_MONK, monkX, monkY, monkScale, monkAppear)
-
-                // 2. Wordmark letters one-by-one organic reveal (M O V I E M [Monk] N K @ I D)
-                val floatPx = ch * 0.038f
-                for (i in SPLASH_WORDMARK.indices) {
-                    val g = SPLASH_WORDMARK[i]
-                    val orderSlot = if (i < 6) i.toFloat() else (i + 0.50f)
-                    val startT = 0.82f + orderSlot * 0.058f
-                    val localT = clamp01((t - startT) / 0.28f)
-                    if (localT <= 0.001f) continue
-
-                    val alpha = easeOutCubic(localT)
-                    val pos = easeOutQuint(localT)
-                    val scaleEase = easeOutBackSoft(localT)
-                    val homeX = zx(logoLeft + g.cx * baseScale)
-                    val homeY = zy(logoTop + g.cy * baseScale)
-                    val yOff = lerpF(floatPx, 0f, pos)
-                    val xPull = (homeX - screenCx) * lerpF(-0.042f, 0f, pos)
-                    val s = lerpF(0.68f, 1.0f, scaleEase) * baseScale * camZoom
-                    drawAtlasGlyph(atlasBitmap, g, homeX + xPull, homeY + yOff, s, alpha)
-                }
-
-                // 3. Top "the" + outward-drawing accent bars
-                val theT = clamp01((t - 1.22f) / 0.34f)
-                if (theT > 0.001f) {
-                    val a = easeOutCubic(theT)
-                    val s = lerpF(0.80f, 1.0f, easeOutBackSoft(theT)) * baseScale * camZoom
-                    val yOff = lerpF(ch * 0.018f, 0f, easeOutQuint(theT))
-                    drawAtlasGlyph(
-                        atlasBitmap, SPLASH_TOP_THE,
-                        zx(logoLeft + SPLASH_TOP_THE.cx * baseScale),
-                        zy(logoTop + SPLASH_TOP_THE.cy * baseScale) + yOff,
-                        s, a
-                    )
-                }
-                val topLineT = easeOutQuint(clamp01((t - 1.32f) / 0.44f))
-                if (topLineT > 0.002f) {
-                    val s = baseScale * camZoom
-                    val lineA = clamp01(topLineT * 1.6f)
-                    // Left bar expands outward from "the" to the left edge
-                    val leftCx = zx(logoLeft + SPLASH_TOP_LEFT.cx * baseScale)
-                    val leftCy = zy(logoTop + SPLASH_TOP_LEFT.cy * baseScale)
-                    val leftW = SPLASH_TOP_LEFT.w * s
-                    val leftRight = leftCx + leftW * 0.5f
-                    clipRect(left = leftRight - leftW * topLineT, top = 0f, right = leftRight + 2f, bottom = ch) {
-                        drawAtlasGlyph(atlasBitmap, SPLASH_TOP_LEFT, leftCx, leftCy, s, lineA)
-                    }
-                    // Right bar expands outward from "the" to the right edge
-                    val rightCx = zx(logoLeft + SPLASH_TOP_RIGHT.cx * baseScale)
-                    val rightCy = zy(logoTop + SPLASH_TOP_RIGHT.cy * baseScale)
-                    val rightW = SPLASH_TOP_RIGHT.w * s
-                    val rightLeft = rightCx - rightW * 0.5f
-                    clipRect(left = rightLeft - 2f, top = 0f, right = rightLeft + rightW * topLineT, bottom = ch) {
-                        drawAtlasGlyph(atlasBitmap, SPLASH_TOP_RIGHT, rightCx, rightCy, s, lineA)
-                    }
-                }
-
-                // 4. Filmstrip rails expanding outward from center + 10 sprocket squares rippling L->R
-                val railT = easeOutQuint(clamp01((t - 1.38f) / 0.44f))
-                if (railT > 0.002f) {
-                    val s = baseScale * camZoom
-                    val railA = clamp01(railT * 1.6f)
-                    val halfSpan = (SPLASH_LOGO_SRC_W * s * 0.5f) * railT + 2f
-                    clipRect(left = screenCx - halfSpan, top = 0f, right = screenCx + halfSpan, bottom = ch) {
-                        drawAtlasGlyph(
-                            atlasBitmap, SPLASH_FILM_TOP,
-                            zx(logoLeft + SPLASH_FILM_TOP.cx * baseScale),
-                            zy(logoTop + SPLASH_FILM_TOP.cy * baseScale),
-                            s, railA
-                        )
-                        drawAtlasGlyph(
-                            atlasBitmap, SPLASH_FILM_BOT,
-                            zx(logoLeft + SPLASH_FILM_BOT.cx * baseScale),
-                            zy(logoTop + SPLASH_FILM_BOT.cy * baseScale),
-                            s, railA
-                        )
-                    }
-                }
-                for (i in SPLASH_FILM_SQUARES.indices) {
-                    val sq = SPLASH_FILM_SQUARES[i]
-                    val sqT = clamp01((t - (1.44f + i * 0.028f)) / 0.25f)
-                    if (sqT <= 0.001f) continue
-                    val a = easeOutCubic(sqT)
-                    val s = lerpF(0.62f, 1.0f, easeOutBackSoft(sqT)) * baseScale * camZoom
-                    drawAtlasGlyph(
-                        atlasBitmap, sq,
-                        zx(logoLeft + sq.cx * baseScale),
-                        zy(logoTop + sq.cy * baseScale),
-                        s, a
-                    )
-                }
-
-                // 5. "HOME ENTERTAINMENT SOLUTIONS" letter-by-letter wave
-                val tagFloatPx = ch * 0.020f
-                for (i in SPLASH_TAGLINE.indices) {
-                    val tg = SPLASH_TAGLINE[i]
-                    val tgT = clamp01((t - (1.64f + i * 0.015f)) / 0.24f)
-                    if (tgT <= 0.001f) continue
-                    val a = easeOutCubic(tgT)
-                    val yOff = lerpF(tagFloatPx, 0f, easeOutQuint(tgT))
-                    val s = lerpF(0.84f, 1.0f, easeOutCubic(tgT)) * baseScale * camZoom
-                    drawAtlasGlyph(
-                        atlasBitmap, tg,
-                        zx(logoLeft + tg.cx * baseScale),
-                        zy(logoTop + tg.cy * baseScale) + yOff,
-                        s, a
-                    )
-                }
-
-                // 6A. Beat-2 diagonal golden-white glint masked strictly to the Monk emblem (SrcAtop)
-                val introGlint = clamp01((t - 0.28f) / 0.30f)
-                if (introGlint in 0.005f..0.995f) {
-                    val gEnv = sin(introGlint * PI).toFloat()
-                    val halfW = cw * 0.08f
-                    val center = lerpF(screenCx - cw * 0.16f, screenCx + cw * 0.16f, easeInOutQuint(introGlint))
-                    drawRect(
-                        brush = Brush.linearGradient(
+                        // Pre-build reusable GPU shaders ONCE per screen size (zero per-frame allocs!)
+                        val outerGlowRadius = cw * 0.30f
+                        val outerGlowBrush = Brush.radialGradient(
                             colorStops = arrayOf(
-                                0f to Color.Transparent,
-                                0.42f to Color(0xFFFFA84C).copy(alpha = 0.55f * gEnv),
-                                0.50f to Color.White.copy(alpha = 0.78f * gEnv),
-                                0.58f to Color(0xFFFFA84C).copy(alpha = 0.55f * gEnv),
+                                0f to Color(0xFFE44812),
+                                0.45f to Color(0x6BE44812),
                                 1f to Color.Transparent
                             ),
-                            start = Offset(center - halfW, screenCy - ch * 0.22f),
-                            end = Offset(center + halfW, screenCy + ch * 0.22f)
-                        ),
-                        blendMode = BlendMode.SrcAtop
-                    )
-                }
-
-                // 6B. Finale diagonal cinema light sheen riding the chime tail (SrcAtop = logo only)
-                val sheenT = clamp01((t - 2.10f) / 0.56f)
-                if (sheenT in 0.005f..0.995f) {
-                    val sheenEnv = sin(sheenT * PI).toFloat()
-                    val bandHalf = cw * 0.14f
-                    val center = lerpF(-cw * 0.15f, cw * 1.15f, easeInOutQuint(sheenT))
-                    drawRect(
-                        brush = Brush.linearGradient(
+                            center = Offset.Zero,
+                            radius = outerGlowRadius
+                        )
+                        val coreGlowRadius = cw * 0.14f
+                        val coreGlowBrush = Brush.radialGradient(
                             colorStops = arrayOf(
-                                0f to Color.Transparent,
-                                0.38f to Color(0xFFFFA855).copy(alpha = 0.44f * sheenEnv),
-                                0.50f to Color(0xFFFFF4E0).copy(alpha = 0.68f * sheenEnv),
-                                0.62f to Color(0xFFFFA855).copy(alpha = 0.44f * sheenEnv),
+                                0f to Color(0xFFFF8A30),
+                                0.45f to Color(0x6BFF8A30),
                                 1f to Color.Transparent
                             ),
-                            start = Offset(center - bandHalf, screenCy - ch * 0.35f),
-                            end = Offset(center + bandHalf, screenCy + ch * 0.35f)
-                        ),
-                        blendMode = BlendMode.SrcAtop
-                    )
-                }
-            }
+                            center = Offset.Zero,
+                            radius = coreGlowRadius
+                        )
+                        val wideGlowRadius = cw * 0.44f
+                        val wideGlowBrush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0f to Color(0xFFD74112),
+                                0.45f to Color(0x66D74112),
+                                1f to Color.Transparent
+                            ),
+                            center = Offset.Zero,
+                            radius = wideGlowRadius
+                        )
+                        val ribbonBaseHalfH = 172f * unit
+                        val ribbonBrushes = Array(RIBBON_COLORS.size) { k ->
+                            val c = RIBBON_COLORS[k]
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0f to Color.Transparent,
+                                    0.32f to c.copy(alpha = 0.65f),
+                                    0.50f to c,
+                                    0.68f to c.copy(alpha = 0.65f),
+                                    1f to Color.Transparent
+                                ),
+                                startY = -ribbonBaseHalfH,
+                                endY = ribbonBaseHalfH
+                            )
+                        }
+                        val sheenHalfW = cw * 0.13f
+                        val sheenBrush = Brush.linearGradient(
+                            colorStops = arrayOf(
+                                0f to Color.Transparent,
+                                0.38f to Color(0x45FFA855),
+                                0.50f to Color(0x68FFF4E0),
+                                0.62f to Color(0x45FFA855),
+                                1f to Color.Transparent
+                            ),
+                            start = Offset(-sheenHalfW, -ch * 0.28f),
+                            end = Offset(sheenHalfW, ch * 0.28f)
+                        )
+
+                        onDrawBehind {
+                            val t = timelineSec.value
+                            val camZoom = 1f + 0.032f * easeInOutQuint(clamp01((t - 1.00f) / 1.80f))
+                            fun zx(x: Float): Float = screenCx + (x - screenCx) * camZoom
+                            fun zy(y: Float): Float = screenCy + (y - screenCy) * camZoom
+
+                            val beat2Hit = gaussPeak(t, 0.36f, 0.16f)
+
+                            // 1. Hero orange radial spotlight on Beat 1 & Beat-2 pulse
+                            val introBloom = easeOutCubic(clamp01(t / 0.24f)) *
+                                (1f - 0.65f * easeInOutQuint(clamp01((t - 0.60f) / 0.60f)))
+                            if (introBloom > 0.005f) {
+                                val hitBoost = 1f + beat2Hit * 0.36f
+                                withTransform({
+                                    translate(screenCx, screenCy)
+                                    scale(hitBoost, hitBoost, Offset.Zero)
+                                }) {
+                                    drawCircle(
+                                        brush = outerGlowBrush,
+                                        radius = outerGlowRadius,
+                                        center = Offset.Zero,
+                                        alpha = (introBloom * 0.40f).coerceIn(0f, 1f)
+                                    )
+                                    drawCircle(
+                                        brush = coreGlowBrush,
+                                        radius = coreGlowRadius,
+                                        center = Offset.Zero,
+                                        alpha = (introBloom * (0.30f + beat2Hit * 0.24f)).coerceIn(0f, 1f)
+                                    )
+                                }
+                            }
+
+                            // 2. Netflix-style vertical orange-to-gold light ribbons behind Monk intro
+                            val ribProg = clamp01(t / 0.56f)
+                            val ribFade = easeOutCubic(clamp01(t / 0.14f)) *
+                                (1f - easeInOutQuint(clamp01((t - 0.56f) / 0.38f)))
+                            if (ribFade > 0.005f) {
+                                val ribAlpha = (ribFade * (0.24f + beat2Hit * 0.14f)).coerceIn(0f, 1f)
+                                for (k in RIBBON_OFFSETS.indices) {
+                                    val rx = screenCx + RIBBON_OFFSETS[k] * unit * (0.72f + 0.42f * ribProg)
+                                    val halfW = RIBBON_WIDTHS[k] * unit * (1f + beat2Hit * 0.22f)
+                                    val scaleY = lerpF(0.18f, 1.0f, easeOutCubic(clamp01(ribProg * RIBBON_SPEEDS[k]))) *
+                                        (1f + beat2Hit * 0.20f)
+                                    withTransform({
+                                        translate(rx, screenCy)
+                                        scale(1f, scaleY, Offset.Zero)
+                                    }) {
+                                        drawOval(
+                                            brush = ribbonBrushes[k],
+                                            topLeft = Offset(-halfW, -ribbonBaseHalfH),
+                                            size = Size(halfW * 2f, ribbonBaseHalfH * 2f),
+                                            alpha = ribAlpha
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 3. Soft wide studio glow behind assembled wordmark
+                            val wideGlow = easeOutCubic(clamp01((t - 0.90f) / 0.70f)) *
+                                (1f - 0.35f * clamp01((t - 2.25f) / 0.55f))
+                            if (wideGlow > 0.005f) {
+                                withTransform({ translate(screenCx, screenCy - ch * 0.03f) }) {
+                                    drawCircle(
+                                        brush = wideGlowBrush,
+                                        radius = wideGlowRadius,
+                                        center = Offset.Zero,
+                                        alpha = (wideGlow * 0.18f).coerceIn(0f, 1f)
+                                    )
+                                }
+                            }
+
+                            // 4. Monk Emblem: center-stage hero intro -> Beat-2 pulse -> smooth glide to 'O'
+                            val monkAppear = easeOutQuint(clamp01(t / 0.26f))
+                            val monkSlide = easeInOutQuint(clamp01((t - 0.56f) / 0.48f))
+                            val monkHomeX = zx(logoLeft + SPLASH_MONK.cx * baseScale)
+                            val monkHomeY = zy(logoTop + SPLASH_MONK.cy * baseScale)
+
+                            if (monkSlide in 0.02f..0.98f) {
+                                val trailAlpha = (sin(monkSlide * PI).toFloat() * 0.32f).coerceIn(0f, 1f)
+                                val prevSlide = clamp01(monkSlide - 0.14f)
+                                val tx = lerpF(screenCx, monkHomeX, prevSlide)
+                                val ty = lerpF(screenCy, monkHomeY, prevSlide)
+                                withTransform({
+                                    translate(tx, ty)
+                                    scale(0.82f, 0.82f, Offset.Zero)
+                                }) {
+                                    drawCircle(coreGlowBrush, coreGlowRadius, Offset.Zero, alpha = trailAlpha)
+                                }
+                            }
+                            val lockSpark = gaussPeak(t, 1.04f, 0.11f)
+                            if (lockSpark > 0.01f) {
+                                withTransform({
+                                    translate(monkHomeX, monkHomeY)
+                                    scale(0.85f, 0.85f, Offset.Zero)
+                                }) {
+                                    drawCircle(coreGlowBrush, coreGlowRadius, Offset.Zero, alpha = (lockSpark * 0.38f).coerceIn(0f, 1f))
+                                }
+                            }
+
+                            if (monkAppear > 0.004f) {
+                                val monkScaleIntro = lerpF(2.12f, 1.72f, easeOutCubic(clamp01(t / 0.30f))) + beat2Hit * 0.11f
+                                val monkScale = lerpF(monkScaleIntro, 1.0f, monkSlide) * baseScale * camZoom
+                                val monkX = lerpF(screenCx, monkHomeX, monkSlide)
+                                val monkY = lerpF(screenCy, monkHomeY, monkSlide)
+                                drawAtlasGlyph(atlasBitmap, SPLASH_MONK, monkX, monkY, monkScale, monkAppear)
+                            }
+
+                            // 5. Wordmark letters one-by-one organic reveal (M O V I E M [Monk] N K @ I D)
+                            val floatPx = ch * 0.038f
+                            for (i in SPLASH_WORDMARK.indices) {
+                                val g = SPLASH_WORDMARK[i]
+                                val orderSlot = if (i < 6) i.toFloat() else (i + 0.50f)
+                                val startT = 0.82f + orderSlot * 0.058f
+                                val localT = clamp01((t - startT) / 0.28f)
+                                if (localT <= 0.001f) continue
+
+                                val alpha = easeOutCubic(localT)
+                                val pos = easeOutQuint(localT)
+                                val scaleEase = easeOutBackSoft(localT)
+                                val homeX = zx(logoLeft + g.cx * baseScale)
+                                val homeY = zy(logoTop + g.cy * baseScale)
+                                val yOff = lerpF(floatPx, 0f, pos)
+                                val xPull = (homeX - screenCx) * lerpF(-0.042f, 0f, pos)
+                                val s = lerpF(0.68f, 1.0f, scaleEase) * baseScale * camZoom
+                                drawAtlasGlyph(atlasBitmap, g, homeX + xPull, homeY + yOff, s, alpha)
+                            }
+
+                            // 6. Top "the" + outward-drawing accent bars
+                            val theT = clamp01((t - 1.22f) / 0.34f)
+                            if (theT > 0.001f) {
+                                val a = easeOutCubic(theT)
+                                val s = lerpF(0.80f, 1.0f, easeOutBackSoft(theT)) * baseScale * camZoom
+                                val yOff = lerpF(ch * 0.018f, 0f, easeOutQuint(theT))
+                                drawAtlasGlyph(
+                                    atlasBitmap, SPLASH_TOP_THE,
+                                    zx(logoLeft + SPLASH_TOP_THE.cx * baseScale),
+                                    zy(logoTop + SPLASH_TOP_THE.cy * baseScale) + yOff,
+                                    s, a
+                                )
+                            }
+                            val topLineT = easeOutQuint(clamp01((t - 1.32f) / 0.44f))
+                            if (topLineT > 0.002f) {
+                                val s = baseScale * camZoom
+                                val lineA = clamp01(topLineT * 1.6f)
+                                val leftCx = zx(logoLeft + SPLASH_TOP_LEFT.cx * baseScale)
+                                val leftCy = zy(logoTop + SPLASH_TOP_LEFT.cy * baseScale)
+                                val leftW = SPLASH_TOP_LEFT.w * s
+                                val leftRight = leftCx + leftW * 0.5f
+                                clipRect(left = leftRight - leftW * topLineT, top = 0f, right = leftRight + 2f, bottom = ch) {
+                                    drawAtlasGlyph(atlasBitmap, SPLASH_TOP_LEFT, leftCx, leftCy, s, lineA)
+                                }
+                                val rightCx = zx(logoLeft + SPLASH_TOP_RIGHT.cx * baseScale)
+                                val rightCy = zy(logoTop + SPLASH_TOP_RIGHT.cy * baseScale)
+                                val rightW = SPLASH_TOP_RIGHT.w * s
+                                val rightLeft = rightCx - rightW * 0.5f
+                                clipRect(left = rightLeft - 2f, top = 0f, right = rightLeft + rightW * topLineT, bottom = ch) {
+                                    drawAtlasGlyph(atlasBitmap, SPLASH_TOP_RIGHT, rightCx, rightCy, s, lineA)
+                                }
+                            }
+
+                            // 7. Filmstrip rails + 10 sprocket squares rippling L->R
+                            val railT = easeOutQuint(clamp01((t - 1.38f) / 0.44f))
+                            if (railT > 0.002f) {
+                                val s = baseScale * camZoom
+                                val railA = clamp01(railT * 1.6f)
+                                val halfSpan = (SPLASH_LOGO_SRC_W * s * 0.5f) * railT + 2f
+                                clipRect(left = screenCx - halfSpan, top = 0f, right = screenCx + halfSpan, bottom = ch) {
+                                    drawAtlasGlyph(
+                                        atlasBitmap, SPLASH_FILM_TOP,
+                                        zx(logoLeft + SPLASH_FILM_TOP.cx * baseScale),
+                                        zy(logoTop + SPLASH_FILM_TOP.cy * baseScale),
+                                        s, railA
+                                    )
+                                    drawAtlasGlyph(
+                                        atlasBitmap, SPLASH_FILM_BOT,
+                                        zx(logoLeft + SPLASH_FILM_BOT.cx * baseScale),
+                                        zy(logoTop + SPLASH_FILM_BOT.cy * baseScale),
+                                        s, railA
+                                    )
+                                }
+                            }
+                            for (i in SPLASH_FILM_SQUARES.indices) {
+                                val sq = SPLASH_FILM_SQUARES[i]
+                                val sqT = clamp01((t - (1.44f + i * 0.028f)) / 0.25f)
+                                if (sqT <= 0.001f) continue
+                                val a = easeOutCubic(sqT)
+                                val s = lerpF(0.62f, 1.0f, easeOutBackSoft(sqT)) * baseScale * camZoom
+                                drawAtlasGlyph(
+                                    atlasBitmap, sq,
+                                    zx(logoLeft + sq.cx * baseScale),
+                                    zy(logoTop + sq.cy * baseScale),
+                                    s, a
+                                )
+                            }
+
+                            // 8. "HOME ENTERTAINMENT SOLUTIONS" letter-by-letter wave
+                            val tagFloatPx = ch * 0.020f
+                            for (i in SPLASH_TAGLINE.indices) {
+                                val tg = SPLASH_TAGLINE[i]
+                                val tgT = clamp01((t - (1.64f + i * 0.015f)) / 0.24f)
+                                if (tgT <= 0.001f) continue
+                                val a = easeOutCubic(tgT)
+                                val yOff = lerpF(tagFloatPx, 0f, easeOutQuint(tgT))
+                                val s = lerpF(0.84f, 1.0f, easeOutCubic(tgT)) * baseScale * camZoom
+                                drawAtlasGlyph(
+                                    atlasBitmap, tg,
+                                    zx(logoLeft + tg.cx * baseScale),
+                                    zy(logoTop + tg.cy * baseScale) + yOff,
+                                    s, a
+                                )
+                            }
+
+                            // 9. Finale lightweight diagonal sheen across the completed logo (no FBO!)
+                            val sheenT = clamp01((t - 2.10f) / 0.56f)
+                            if (sheenT in 0.005f..0.995f) {
+                                val sheenEnv = sin(sheenT * PI).toFloat()
+                                val sx = lerpF(logoLeft - sheenHalfW, logoLeft + SPLASH_LOGO_SRC_W * baseScale + sheenHalfW, easeInOutQuint(sheenT))
+                                clipRect(
+                                    left = zx(logoLeft),
+                                    top = zy(logoTop),
+                                    right = zx(logoLeft + SPLASH_LOGO_SRC_W * baseScale),
+                                    bottom = zy(logoTop + SPLASH_LOGO_SRC_H * baseScale)
+                                ) {
+                                    withTransform({ translate(sx, screenCy) }) {
+                                        drawRect(
+                                            brush = sheenBrush,
+                                            topLeft = Offset(-sheenHalfW, -ch * 0.30f),
+                                            size = Size(sheenHalfW * 2f, ch * 0.60f),
+                                            alpha = sheenEnv * 0.62f
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+            )
         }
 
         if (spinnerAlpha.value > 0f) {

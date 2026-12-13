@@ -1,6 +1,7 @@
 package com.nuvio.tv.subscription
 
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
@@ -421,12 +422,24 @@ class SubscriptionManager @Inject constructor(
             editor.putString(KEY_LAST_CLIENT_NAME, clientName)
         }
         editor.apply()
+        notifyLauncherSubscriptionUpdated()
     }
 
     private fun markLockedInPrefs() {
         prefs.edit()
             .putBoolean(KEY_LAST_VERIFIED_ACTIVE, false)
             .apply()
+        notifyLauncherSubscriptionUpdated()
+    }
+
+    private fun notifyLauncherSubscriptionUpdated() {
+        for (pkg in SubscriptionStatusProvider.ALLOWED_LAUNCHER_PACKAGES) {
+            runCatching {
+                context.sendBroadcast(
+                    Intent(SubscriptionStatusProvider.ACTION_SUBSCRIPTION_UPDATED).setPackage(pkg)
+                )
+            }
+        }
     }
 
     private fun currentBootCount(): Int {

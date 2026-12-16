@@ -1464,3 +1464,245 @@ private fun isSelectKey(keyCode: Int): Boolean {
 private fun episodePendingKey(video: Video): String {
     return "${video.id}:${video.season ?: -1}:${video.episode ?: -1}"
 }
+
+internal const val LARGE_SEASON_NEWEST_FIRST_THRESHOLD = 100
+internal const val LARGE_SEASON_JUMP_CHIPS_THRESHOLD = 50
+internal const val EPISODE_SORT_BAR_MIN_EPISODES = 6
+internal const val EPISODE_FILTER_ALL_KEY = "all"
+
+enum class EpisodeSortOrder {
+    OLDEST_FIRST,
+    NEWEST_FIRST
+}
+
+@Immutable
+data class EpisodeFilterBucket(
+    val key: String,
+    val label: String
+)
+
+internal fun buildEpisodeFilterBuckets(
+    episodes: List<Video>,
+    sortOrder: EpisodeSortOrder
+): List<EpisodeFilterBucket> {
+    if (episodes.size <= LARGE_SEASON_JUMP_CHIPS_THRESHOLD) return emptyList()
+
+    val years = episodes.mapNotNull { ep ->
+        parseEpisodeReleaseLocalDate(ep.released)?.year?.takeIf { it in 1900..2100 }
+    }
+    if (years.size >= episodes.size / 2 && years.distinct().size >= 2) {
+        val sortedYears = if (sortOrder == EpisodeSortOrder.NEWEST_FIRST) {
+            years.distinct().sortedDescending()
+        } else {
+            years.distinct().sorted()
+        }
+        return buildList(sortedYears.size + 1) {
+            add(EpisodeFilterBucket(EPISODE_FILTER_ALL_KEY, "All (${episodes.size})"))
+            sortedYears.forEach { year ->
+                add(EpisodeFilterBucket("year:$year", year.toString()))
+            }
+        }
+    }
+
+    // Fallback for long-running shows without air dates: 100-episode chunks.
+    val blockSize = 100
+    val maxEp = episodes.mapNotNull { it.episode }.maxOrNull()?.coerceAtLeast(episodes.size) ?: episodes.size
+    val blockCount = ((maxEp - 1) / blockSize) + 1
+    if (blockCount < 2) return emptyList()
+
+    val indices = if (sortOrder == EpisodeSortOrder.NEWEST_FIRST) {
+        (blockCount - 1 downTo 0).toList()
+    } else {
+        (0 until blockCount).toList()
+    }
+    return buildList(indices.size + 1) {
+        add(EpisodeFilterBucket(EPISODE_FILTER_ALL_KEY, "All (${episodes.size})"))
+        indices.forEach { b ->
+            val start = b * blockSize + 1
+            val end = ((b + 1) * blockSize).coerceAtMost(maxEp)
+            add(EpisodeFilterBucket("range:$start-$end", "$start–$end"))
+        }
+    }
+}
+
+internal fun sortAndFilterEpisodes(
+    episodes: List<Video>,
+    sortOrder: EpisodeSortOrder,
+    selectedBucketKey: String?
+): List<Video> {
+    if (episodes.isEmpty()) return episodes
+    val filtered = when {
+        selectedBucketKey.isNullOrBlank() || selectedBucketKey == EPISODE_FILTER_ALL_KEY -> episodes
+        selectedBucketKey.startsWith("year:") -> {
+            val targetYear = selectedBucketKey.removePrefix("year:").toIntOrNull()
+            if (targetYear == null) {
+                episodes
+            } else {
+                episodes.filter { ep -> parseEpisodeReleaseLocalDate(ep.released)?.year == targetYear }
+            }
+        }
+        selectedBucketKey.startsWith("range:") -> {
+            val parts = selectedBucketKey.removePrefix("range:").split('-')
+            val start = parts.getOrNull(0)?.toIntOrNull()
+            val end = parts.getOrNull(1)?.toIntOrNull()
+            if (start == null || end == null) {
+                episodes
+            } else {
+                episodes.filterIndexed { idx, ep ->
+                    val num = ep.episode ?: (idx + 1)
+                    num in start..end
+                }
+            }
+        }
+        else -> episodes
+    }.ifEmpty { episodes }
+
+    if (sortOrder == EpisodeSortOrder.OLDEST_FIRST) {
+        return filtered.sortedWith(
+            compareBy<Video>(
+                { it.episode ?: Int.MAX_VALUE },
+                { parseEpisodeReleaseLocalDate(it.released)?.toEpochDay() ?: Long.MAX_VALUE }
+            )
+        )
+    }
+
+    // NEWEST_FIRST: place already-aired episodes newest-first (by aired date, then episode number)
+    // so today's latest playable episode is always right at index 0; future unaired episodes follow.
+    val todayEpochDay = java.time.LocalDate.now().toEpochDay()
+    val airedOrUnknown = ArrayList<Pair<Video, Long?>>(filtered.size)
+    val futureEpisodes = ArrayList<Pair<Video, Long>>()
+    for (ep in filtered) {
+        val airDay = parseEpisodeReleaseLocalDate(ep.released)?.toEpochDay()
+        if (airDay != null && airDay > todayEpochDay) {
+            futureEpisodes.add(ep to airDay)
+        } else {
+            airedOrUnknown.add(ep to airDay)
+        }
+    }
+    airedOrUnknown.sortWith(
+        compareByDescending<Pair<Video, Long?>> { it.second ?: Long.MIN_VALUE }
+            .thenByDescending { it.first.episode ?: Int.MIN_VALUE }
+    )
+    futureEpisodes.sortWith(
+        compareBy<Pair<Video, Long>> { it.second }
+            .thenBy { it.first.episode ?: Int.MAX_VALUE }
+    )
+    val result = ArrayList<Video>(filtered.size)
+    airedOrUnknown.forEach { result.add(it.first) }
+    futureEpisodes.forEach { result.add(it.first) }
+    return result
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+fun EpisodeSortAndFilterBar(
+    sortOrder: EpisodeSortOrder,
+    buckets: List<EpisodeFilterBucket>,
+    selectedBucketKey: String,
+    onToggleSortOrder: () -> Unit,
+    onSelectBucket: (String) -> Unit,
+    entryFocusRequester: FocusRequester,
+    upFocusRequester: FocusRequester?,
+    downFocusRequester: FocusRequester?,
+    isFocusEnabled: Boolean = true
+) {
+    val chipShape = remember { RoundedCornerShape(18.dp) }
+    val chipBorder = CardDefaults.border(
+        focusedBorder = Border(
+            border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+            shape = chipShape
+        )
+    )
+    val chipScale = CardDefaults.scale(focusedScale = 1.0f)
+    val sortLabel = if (sortOrder == EpisodeSortOrder.NEWEST_FIRST) {
+        "↓ Newest First"
+    } else {
+        "↑ Oldest First"
+    }
+
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusGroup(),
+        contentPadding = PaddingValues(
+            start = NuvioTheme.spacing.xxxl,
+            end = NuvioTheme.spacing.xxxl,
+            top = 2.dp,
+            bottom = 8.dp
+        ),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        item(key = "sort_toggle") {
+            var isFocused by remember { mutableStateOf(false) }
+            Card(
+                onClick = onToggleSortOrder,
+                modifier = Modifier
+                    .focusRequester(entryFocusRequester)
+                    .focusProperties {
+                        canFocus = isFocusEnabled
+                        left = FocusRequester.Cancel
+                        if (buckets.isEmpty()) right = FocusRequester.Cancel
+                        if (upFocusRequester != null) up = upFocusRequester
+                        if (downFocusRequester != null) down = downFocusRequester
+                    }
+                    .onFocusChanged { isFocused = it.isFocused },
+                shape = CardDefaults.shape(shape = chipShape),
+                colors = CardDefaults.colors(
+                    containerColor = NuvioTheme.colors.SurfaceVariant,
+                    focusedContainerColor = NuvioTheme.colors.Secondary
+                ),
+                border = chipBorder,
+                scale = chipScale
+            ) {
+                Text(
+                    text = sortLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isFocused) NuvioTheme.colors.OnSecondary else NuvioTheme.colors.TextPrimary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+        }
+
+        items(buckets, key = { it.key }) { bucket ->
+            val isSelected = bucket.key == selectedBucketKey
+            val isRightEdge = bucket.key == buckets.lastOrNull()?.key
+            var isFocused by remember { mutableStateOf(false) }
+            Card(
+                onClick = { onSelectBucket(bucket.key) },
+                modifier = Modifier
+                    .focusProperties {
+                        canFocus = isFocusEnabled
+                        if (isRightEdge) right = FocusRequester.Cancel
+                        if (upFocusRequester != null) up = upFocusRequester
+                        if (downFocusRequester != null) down = downFocusRequester
+                    }
+                    .onFocusChanged { isFocused = it.isFocused },
+                shape = CardDefaults.shape(shape = chipShape),
+                colors = CardDefaults.colors(
+                    containerColor = if (isSelected) {
+                        NuvioTheme.colors.Secondary.copy(alpha = 0.24f)
+                    } else {
+                        NuvioTheme.colors.BackgroundCard
+                    },
+                    focusedContainerColor = NuvioTheme.colors.Secondary
+                ),
+                border = chipBorder,
+                scale = chipScale
+            ) {
+                Text(
+                    text = bucket.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (isSelected || isFocused) FontWeight.SemiBold else FontWeight.Medium,
+                    color = when {
+                        isFocused -> NuvioTheme.colors.OnSecondary
+                        isSelected -> NuvioTheme.colors.TextPrimary
+                        else -> NuvioTheme.extendedColors.textSecondary
+                    },
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
+        }
+    }
+}

@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 
 private const val DUPLICATE_PAGE_ADVANCE_LIMIT = 3
 
+const val PERSONAL_RECOMMENDATIONS_ADDON_ID = "themoviemonk_recommendations"
+
 @Immutable
 data class CatalogRow(
     val addonId: String,

@@ -242,6 +242,9 @@ class HomeViewModel @Inject constructor(
     internal var customCatalogTitles: Map<String, String> = emptyMap()
     internal var currentHeroCatalogKeys: List<String> = emptyList()
     internal var catalogUpdateJob: Job? = null
+    @Volatile internal var personalRecommendationRows: List<CatalogRow> = emptyList()
+    internal var personalRecommendationsJob: Job? = null
+    internal var lastRecommendationSignature: String? = null
     internal var hasRenderedFirstCatalog = false
     internal val isLowRamDevice: Boolean = run {
         val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
@@ -435,6 +438,7 @@ class HomeViewModel @Inject constructor(
             observeCollections()
             observeInstalledAddons()
             observeManualAddonRefresh()
+            startPersonalRecommendationsPipeline()
 
             // Clear CW state when profile changes so items don't leak between profiles.
             var previousProfileId = profileManager.activeProfileId.value
@@ -478,6 +482,9 @@ class HomeViewModel @Inject constructor(
                     _movieWatchedStatus.value = emptyMap()
                     _pendingWatchedBatch.value = emptyMap()
                     _uiState.update { it.copy(movieWatchedStatus = emptyMap()) }
+                    personalRecommendationRows = emptyList()
+                    lastRecommendationSignature = null
+                    scheduleUpdateCatalogRows()
                 }
             }
         }

@@ -42,6 +42,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -2073,29 +2074,53 @@ private fun MetaDetailsContent(
     // Tracks whether the initial auto-scroll to the "next to play" episode has fired.
     // Once it fires, no more auto-scrolls happen for the lifetime of this detail screen.
     var initialEpisodeScrollDone by remember(meta.id) { mutableStateOf(false) }
+    val episodeSortOverridesBySeason = remember(meta.id) { mutableStateMapOf<Int, EpisodeSortOrder>() }
+    val episodeFilterBucketBySeason = remember(meta.id) { mutableStateMapOf<Int, String>() }
+    val effectiveEpisodeSortOrder = episodeSortOverridesBySeason[selectedSeason]
+        ?: if (episodesForSeason.size >= LARGE_SEASON_NEWEST_FIRST_THRESHOLD) {
+            EpisodeSortOrder.NEWEST_FIRST
+        } else {
+            EpisodeSortOrder.OLDEST_FIRST
+        }
+    val episodeFilterBuckets = remember(episodesForSeason, effectiveEpisodeSortOrder) {
+        buildEpisodeFilterBuckets(episodesForSeason, effectiveEpisodeSortOrder)
+    }
+    val activeEpisodeFilterBucket = episodeFilterBucketBySeason[selectedSeason]
+        ?.takeIf { key -> episodeFilterBuckets.any { it.key == key } }
+        ?: EPISODE_FILTER_ALL_KEY
+    val displayedEpisodes = remember(episodesForSeason, effectiveEpisodeSortOrder, activeEpisodeFilterBucket) {
+        sortAndFilterEpisodes(episodesForSeason, effectiveEpisodeSortOrder, activeEpisodeFilterBucket)
+    }
+    val showEpisodeSortBar = isSeries && seasons.isNotEmpty() && episodesForSeason.size >= EPISODE_SORT_BAR_MIN_EPISODES
+    val episodeSortBarFocusRequester = remember { FocusRequester() }
     val episodeFocusRequestersBySeason = remember(meta.id) { mutableMapOf<Int, MutableMap<String, FocusRequester>>() }
-    val seasonEpisodeFocusRequesters = remember(selectedSeason, episodesForSeason) {
+    val seasonEpisodeFocusRequesters = remember(selectedSeason, displayedEpisodes) {
         val byEpisodeId = episodeFocusRequestersBySeason.getOrPut(selectedSeason) { mutableMapOf() }
-        episodesForSeason.forEach { episode ->
+        displayedEpisodes.forEach { episode ->
             if (!byEpisodeId.containsKey(episode.id)) {
                 byEpisodeId[episode.id] = FocusRequester()
             }
         }
-        byEpisodeId.keys.retainAll(episodesForSeason.map { it.id }.toSet())
+        byEpisodeId.keys.retainAll(displayedEpisodes.map { it.id }.toSet())
         byEpisodeId
     }
-    val seasonDownFocusRequester = remember(selectedSeason, episodesForSeason, seasonEpisodeFocusRequesters, lastFocusedEpisodeIdBySeason[selectedSeason], nextToWatch, defaultSeriesVideo, pendingRestoreType, pendingRestoreEpisodeId) {
+    val seasonDownFocusRequester = remember(selectedSeason, displayedEpisodes, seasonEpisodeFocusRequesters, lastFocusedEpisodeIdBySeason[selectedSeason], nextToWatch, defaultSeriesVideo, pendingRestoreType, pendingRestoreEpisodeId, effectiveEpisodeSortOrder) {
         val nextEpisodeId = if (pendingRestoreType == RestoreTarget.EPISODE) {
             null
         } else {
             nextToWatch?.nextVideoId
-                ?: nextToWatch?.let { ntw -> episodesForSeason.firstOrNull { it.season == ntw.nextSeason && it.episode == ntw.nextEpisode }?.id }
-                ?: defaultSeriesVideo?.id?.takeIf { defaultId -> episodesForSeason.any { it.id == defaultId } }
+                ?: nextToWatch?.let { ntw -> displayedEpisodes.firstOrNull { it.season == ntw.nextSeason && it.episode == ntw.nextEpisode }?.id }
+                ?: if (effectiveEpisodeSortOrder == EpisodeSortOrder.NEWEST_FIRST && watchedEpisodes.isEmpty()) {
+                    displayedEpisodes.firstOrNull()?.id
+                } else {
+                    defaultSeriesVideo?.id?.takeIf { defaultId -> displayedEpisodes.any { it.id == defaultId } }
+                }
         }
         val preferredEpisodeId = lastFocusedEpisodeIdBySeason[selectedSeason]
-            ?: nextEpisodeId?.takeIf { episodesForSeason.any { ep -> ep.id == it } }
+            ?.takeIf { displayedEpisodes.any { ep -> ep.id == it } }
+            ?: nextEpisodeId?.takeIf { displayedEpisodes.any { ep -> ep.id == it } }
         (preferredEpisodeId?.let { seasonEpisodeFocusRequesters[it] })
-            ?: episodesForSeason.firstOrNull()?.id?.let { seasonEpisodeFocusRequesters[it] }
+            ?: displayedEpisodes.firstOrNull()?.id?.let { seasonEpisodeFocusRequesters[it] }
     }
 
     val activePeopleTabFocusRequester = visiblePeopleTabItems
@@ -2505,6 +2530,7 @@ private fun MetaDetailsContent(
                             return when {
                                 name == "hero" -> heroPlayButtonFocusRequester
                                 name == "season_tabs" -> selectedSeasonFocusRequester
+                                name == "episode_sort_bar" -> episodeSortBarFocusRequester
                                 name.startsWith("episodes_") ->
                                     seasonDownFocusRequester ?: selectedSeasonFocusRequester
                                 name == "cast_more_like_tabs" -> activePeopleTabFocusRequester
@@ -2662,19 +2688,47 @@ private fun MetaDetailsContent(
                             onSeasonLongPress = { seasonOptionsDialogSeason = it },
                             selectedTabFocusRequester = selectedSeasonFocusRequester,
                             upFocusRequester = heroPlayFocusRequester,
-                            downFocusRequester = seasonDownFocusRequester,
+                            downFocusRequester = if (showEpisodeSortBar) episodeSortBarFocusRequester else seasonDownFocusRequester,
                             isFocusEnabled = pendingRestoreType != RestoreTarget.EPISODE,
                             posterStyle = seasonPosterStyle
                         )
                     }
                 }
             }
+            if (showEpisodeSortBar) {
+                item(key = "episode_sort_bar", contentType = "episode_sort_bar") {
+                    Box(modifier = Modifier.bringIntoViewResponder(detailRowBringIntoViewResponder)) {
+                        EpisodeSortAndFilterBar(
+                            sortOrder = effectiveEpisodeSortOrder,
+                            buckets = episodeFilterBuckets,
+                            selectedBucketKey = activeEpisodeFilterBucket,
+                            onToggleSortOrder = {
+                                val next = if (effectiveEpisodeSortOrder == EpisodeSortOrder.NEWEST_FIRST) {
+                                    EpisodeSortOrder.OLDEST_FIRST
+                                } else {
+                                    EpisodeSortOrder.NEWEST_FIRST
+                                }
+                                episodeSortOverridesBySeason[selectedSeason] = next
+                                lastFocusedEpisodeIdBySeason.remove(selectedSeason)
+                            },
+                            onSelectBucket = { bucketKey ->
+                                episodeFilterBucketBySeason[selectedSeason] = bucketKey
+                                lastFocusedEpisodeIdBySeason.remove(selectedSeason)
+                            },
+                            entryFocusRequester = episodeSortBarFocusRequester,
+                            upFocusRequester = if (showSeasonTabs) selectedSeasonFocusRequester else heroPlayFocusRequester,
+                            downFocusRequester = seasonDownFocusRequester,
+                            isFocusEnabled = pendingRestoreType != RestoreTarget.EPISODE
+                        )
+                    }
+                }
+            }
             if (showEpisodesRow) {
-                item(key = "episodes_$selectedSeason", contentType = "episodes") {
+                item(key = "episodes_${selectedSeason}_${effectiveEpisodeSortOrder.name}_$activeEpisodeFilterBucket", contentType = "episodes") {
                     val visibleEpisodeRestoreId = if (pendingRestoreType == RestoreTarget.EPISODE) {
                         resolveVisibleEpisodeRestoreId(
                             requestedId = pendingRestoreEpisodeId,
-                            episodesForSeason = episodesForSeason,
+                            episodesForSeason = displayedEpisodes,
                             nextVideoId = nextToWatch?.nextVideoId
                         )
                     } else {
@@ -2682,7 +2736,7 @@ private fun MetaDetailsContent(
                     }
                     Box(modifier = Modifier.bringIntoViewResponder(episodeRowStayVerticalResponder)) {
                         EpisodesRow(
-                            episodes = episodesForSeason,
+                            episodes = displayedEpisodes,
                             episodeProgressMap = episodeProgressMap,
                             episodeRatings = visibleEpisodeImdbRatings,
                             watchedEpisodes = watchedEpisodes,
@@ -2706,7 +2760,11 @@ private fun MetaDetailsContent(
                             onOpenEpisodeComments = episodeCommentsClick,
                             showOpenEpisodeComments = shouldShowCommentsSection,
                             onMarkPreviousEpisodesWatched = onMarkPreviousEpisodesWatched,
-                            upFocusRequester = if (showSeasonTabs) selectedSeasonFocusRequester else (heroPlayFocusRequester ?: heroPlayButtonFocusRequester),
+                            upFocusRequester = when {
+                                showEpisodeSortBar -> episodeSortBarFocusRequester
+                                showSeasonTabs -> selectedSeasonFocusRequester
+                                else -> heroPlayFocusRequester
+                            },
                             downFocusRequester = episodesDownFocusRequester,
                             episodeFocusRequesters = seasonEpisodeFocusRequesters,
                             restoreEpisodeId = visibleEpisodeRestoreId,
@@ -2724,7 +2782,9 @@ private fun MetaDetailsContent(
                             onEpisodeFocused = { episodeId ->
                                 lastFocusedEpisodeIdBySeason[selectedSeason] = episodeId
                                 if (lastDetailDpadKey == KeyEvent.KEYCODE_DPAD_UP) {
-                                    val episodeListItemIndex = 1 + if (showSeasonTabs) 1 else 0
+                                    val episodeListItemIndex = 1 +
+                                        (if (showSeasonTabs) 1 else 0) +
+                                        (if (showEpisodeSortBar) 1 else 0)
                                     val episodeItem = listState.layoutInfo.visibleItemsInfo
                                         .firstOrNull { it.index == episodeListItemIndex }
                                     if (episodeItem == null || episodeItem.offset < 0) {
@@ -2737,27 +2797,35 @@ private fun MetaDetailsContent(
                             scrollToEpisodeId = if (lastFocusedEpisodeIdBySeason[selectedSeason] != null) {
                                 null
                             } else if (!initialEpisodeScrollDone && pendingRestoreType != RestoreTarget.EPISODE) {
-                                val ntwId = nextToWatch?.nextVideoId
-                                    ?: nextToWatch?.let { ntw -> episodesForSeason.firstOrNull { it.season == ntw.nextSeason && it.episode == ntw.nextEpisode }?.id }
+                                val ntwId = nextToWatch?.nextVideoId?.takeIf { id -> displayedEpisodes.any { it.id == id } }
+                                    ?: nextToWatch?.let { ntw -> displayedEpisodes.firstOrNull { it.season == ntw.nextSeason && it.episode == ntw.nextEpisode }?.id }
                                 if (ntwId != null) {
                                     ntwId
+                                } else if (effectiveEpisodeSortOrder == EpisodeSortOrder.NEWEST_FIRST && watchedEpisodes.isEmpty()) {
+                                    initialEpisodeScrollDone = true
+                                    displayedEpisodes.firstOrNull()?.id
                                 } else if (nextToWatch != null) {
                                     // nextToWatch resolved but target is in a different season — mark done and fall through.
                                     initialEpisodeScrollDone = true
-                                    defaultSeriesVideo?.id?.takeIf { defaultId -> episodesForSeason.any { it.id == defaultId } }
+                                    defaultSeriesVideo?.id?.takeIf { defaultId -> displayedEpisodes.any { it.id == defaultId } }
                                 } else {
                                     // nextToWatch not yet calculated — emit null so LaunchedEffect waits.
                                     null
                                 }
                             } else if (lastFocusedEpisodeIdBySeason[selectedSeason] == null && !initialEpisodeScrollDone && pendingRestoreType != RestoreTarget.EPISODE) {
                                 // Initial scroll not yet done; fall back to default only if user hasn't focused anything yet.
-                                defaultSeriesVideo?.id?.takeIf { defaultId -> episodesForSeason.any { it.id == defaultId } }
+                                if (effectiveEpisodeSortOrder == EpisodeSortOrder.NEWEST_FIRST && watchedEpisodes.isEmpty()) {
+                                    displayedEpisodes.firstOrNull()?.id
+                                } else {
+                                    defaultSeriesVideo?.id?.takeIf { defaultId -> displayedEpisodes.any { it.id == defaultId } }
+                                }
                             } else null,
                             onScrollToEpisodeHandled = {
                                 initialEpisodeScrollDone = true
                             },
-                            anchorEpisodeId = lastFocusedEpisodeIdBySeason[selectedSeason],
-                            windowResetKey = meta.id,
+                            anchorEpisodeId = lastFocusedEpisodeIdBySeason[selectedSeason]
+                                ?.takeIf { id -> displayedEpisodes.any { it.id == id } },
+                            windowResetKey = "${meta.id}_${selectedSeason}_${effectiveEpisodeSortOrder.name}_$activeEpisodeFilterBucket",
                             ratingMedia = { video -> meta.ratingReference(video) }
                         )
                     }

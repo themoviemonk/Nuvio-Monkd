@@ -86,7 +86,8 @@ fun CatalogRowSection(
     catalogRow: CatalogRow,
     onItemClick: (String, String, String) -> Unit,
     onSeeAll: () -> Unit = {},
-    showSeeAll: Boolean = catalogRow.hasMore || catalogRow.items.size >= 15,
+    showSeeAll: Boolean = catalogRow.addonId != com.nuvio.tv.domain.model.PERSONAL_RECOMMENDATIONS_ADDON_ID &&
+        (catalogRow.hasMore || catalogRow.items.size >= 15),
     seeAllLabel: String? = null,
     posterCardStyle: PosterCardStyle = PosterCardDefaults.Style,
     showPosterLabels: Boolean = true,
@@ -272,10 +273,11 @@ fun CatalogRowSection(
         val raw = catalogRow.rawType.takeIf { it.isNotBlank() } ?: catalogRow.apiType
         localizedContentType(catalogContext, raw)
     }
-    val catalogTitle = remember(catalogRow.catalogName, typeLabel, showCatalogTypeSuffix) {
+    val isPersonalRecommendationRow = catalogRow.addonId == com.nuvio.tv.domain.model.PERSONAL_RECOMMENDATIONS_ADDON_ID
+    val catalogTitle = remember(catalogRow.catalogName, typeLabel, showCatalogTypeSuffix, isPersonalRecommendationRow) {
         val formattedName = catalogRow.catalogName.replaceFirstChar { it.uppercase() }
         if (formattedName.isBlank()) ""
-        else if (showCatalogTypeSuffix && typeLabel.isNotEmpty()) "$formattedName - $typeLabel" else formattedName
+        else if (showCatalogTypeSuffix && !isPersonalRecommendationRow && typeLabel.isNotEmpty()) "$formattedName - $typeLabel" else formattedName
     }
 
     Column(modifier = modifier.fillMaxWidth().then(
@@ -307,7 +309,7 @@ fun CatalogRowSection(
                     // Live TV fork: "Live TV ▲" hint when this is the top row.
                     com.nuvio.tv.livetv.home.LiveTvHomeHint()
                 }
-                if (showAddonName) {
+                if (showAddonName && !isPersonalRecommendationRow) {
                     val addonText = if (catalogTitle.isBlank()) " " else stringResource(R.string.catalog_from_addon, catalogRow.addonName)
                     Text(
                         text = addonText,

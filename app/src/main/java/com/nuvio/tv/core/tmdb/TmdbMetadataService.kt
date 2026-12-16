@@ -800,6 +800,123 @@ class TmdbMetadataService(
         }
     }
 
+    private val fastRecommendationsCache = ConcurrentHashMap<String, List<TmdbFastRecommendationItem>>()
+
+    /**
+     * Lightweight 1-request TMDB recommendation fetcher for personalized Home screen rows.
+     * Avoids per-item image/details fan-out so 5-6 seed titles resolve in <400ms with minimal RAM.
+     */
+    suspend fun fetchFastRecommendations(
+        tmdbId: String,
+        contentType: ContentType,
+        language: String = "en",
+        maxItems: Int = 18
+    ): List<TmdbFastRecommendationItem> = withContext(ioDispatcher) {
+        val apiKey = TMDB_API_KEY.trim()
+        if (apiKey.isEmpty()) return@withContext emptyList()
+        val numericId = tmdbId.toIntOrNull() ?: return@withContext emptyList()
+        val normalizedLanguage = normalizeTmdbLanguage(language)
+        val tmdbType = when (contentType) {
+            ContentType.SERIES, ContentType.TV -> "tv"
+            else -> "movie"
+        }
+        val cacheKey = "$numericId:$tmdbType:$normalizedLanguage:$maxItems"
+        fastRecommendationsCache[cacheKey]?.let { return@withContext it }
+
+        try {
+            val response = when (tmdbType) {
+                "tv" -> tmdbApi.getTvRecommendations(numericId, apiKey, normalizedLanguage)
+                else -> tmdbApi.getMovieRecommendations(numericId, apiKey, normalizedLanguage)
+            }
+            if (!response.isSuccessful) return@withContext emptyList()
+            val results = response.body()?.results.orEmpty()
+                .filter { rec ->
+                    rec.id > 0 && !rec.posterPath.isNullOrBlank()
+                }
+                .take(maxItems)
+                .mapIndexedNotNull { index, rec ->
+                    val recTmdbType = when (rec.mediaType?.trim()?.lowercase()) {
+                        "tv" -> "tv"
+                        "movie" -> "movie"
+                        else -> tmdbType
+                    }
+                    val recContentType = if (recTmdbType == "tv") ContentType.SERIES else ContentType.MOVIE
+                    val title = rec.title?.takeIf { it.isNotBlank() }
+                        ?: rec.name?.takeIf { it.isNotBlank() }
+                        ?: rec.originalTitle?.takeIf { it.isNotBlank() }
+                        ?: rec.originalName?.takeIf { it.isNotBlank() }
+                        ?: return@mapIndexedNotNull null
+                    val posterUrl = buildImageUrl(rec.posterPath, size = "w500")
+                    val backdropUrl = buildImageUrl(rec.backdropPath, size = "w1280")
+                    val releaseYear = if (recTmdbType == "tv") {
+                        rec.firstAirDate.yearPart()
+                    } else {
+                        rec.releaseDate.yearPart()
+                    }
+                    val mappedGenres = rec.genreIds.orEmpty().mapNotNull { tmdbGenreIdToName(it) }.distinct()
+                    val preview = MetaPreview(
+                        id = "tmdb:${rec.id}",
+                        type = recContentType,
+                        rawType = if (recTmdbType == "tv") "series" else "movie",
+                        name = title,
+                        poster = posterUrl,
+                        posterShape = PosterShape.POSTER,
+                        background = backdropUrl,
+                        logo = null,
+                        description = rec.overview?.takeIf { it.isNotBlank() },
+                        releaseInfo = releaseYear,
+                        imdbRating = rec.voteAverage?.takeIf { it > 0.0 }?.toFloat(),
+                        genres = mappedGenres,
+                        landscapePoster = backdropUrl,
+                        rawPosterUrl = posterUrl
+                    )
+                    TmdbFastRecommendationItem(
+                        tmdbId = rec.id,
+                        preview = preview,
+                        voteAverage = rec.voteAverage ?: 0.0,
+                        voteCount = rec.voteCount ?: 0,
+                        originalLanguage = rec.originalLanguage,
+                        rankIndex = index
+                    )
+                }
+            if (results.isNotEmpty()) {
+                fastRecommendationsCache[cacheKey] = results
+            }
+            results
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to fetch fast recommendations for $tmdbId: ${e.message}")
+            emptyList()
+        }
+    }
+
+    private fun tmdbGenreIdToName(id: Int): String? = when (id) {
+        28 -> "Action"
+        12 -> "Adventure"
+        16 -> "Animation"
+        35 -> "Comedy"
+        80 -> "Crime"
+        99 -> "Documentary"
+        18 -> "Drama"
+        10751 -> "Family"
+        14 -> "Fantasy"
+        36 -> "History"
+        27 -> "Horror"
+        10402 -> "Music"
+        9648 -> "Mystery"
+        10749 -> "Romance"
+        878 -> "Sci-Fi"
+        53 -> "Thriller"
+        10752 -> "War"
+        37 -> "Western"
+        10759 -> "Action & Adventure"
+        10762 -> "Kids"
+        10764 -> "Reality"
+        10765 -> "Sci-Fi & Fantasy"
+        10766 -> "Soap"
+        10768 -> "War & Politics"
+        else -> null
+    }
+
     private val collectionCache = ConcurrentHashMap<String, TmdbMovieCollection>()
 
     suspend fun fetchMovieCollection(
@@ -1877,3 +1994,12 @@ internal fun resolveDisplayLabel(
     // Otherwise fallback to whatever non-null exists
     return fallback ?: originalLabel ?: name
 }
+
+data class TmdbFastRecommendationItem(
+    val tmdbId: Int,
+    val preview: MetaPreview,
+    val voteAverage: Double,
+    val voteCount: Int,
+    val originalLanguage: String?,
+    val rankIndex: Int
+)

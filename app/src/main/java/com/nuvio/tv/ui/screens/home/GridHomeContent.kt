@@ -819,7 +819,8 @@ fun GridHomeContent(
                             "series" -> strTypeSeries
                             else -> gridItem.type.replaceFirstChar { it.uppercase() }
                         }
-                        val displayName = if (uiState.catalogTypeSuffixEnabled && typeLabel.isNotBlank()) {
+                        val isPersonalRec = gridItem.addonId == com.nuvio.tv.domain.model.PERSONAL_RECOMMENDATIONS_ADDON_ID
+                        val displayName = if (uiState.catalogTypeSuffixEnabled && !isPersonalRec && typeLabel.isNotBlank()) {
                             "${gridItem.catalogName.replaceFirstChar { it.uppercase() }} - $typeLabel"
                         } else {
                             gridItem.catalogName.replaceFirstChar { it.uppercase() }

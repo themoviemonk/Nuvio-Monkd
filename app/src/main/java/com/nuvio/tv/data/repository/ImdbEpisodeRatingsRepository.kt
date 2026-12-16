@@ -1,23 +1,42 @@
 package com.nuvio.tv.data.repository
 
 import android.util.Log
+import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.data.remote.api.ImdbTapframeApi
 import com.nuvio.tv.data.remote.api.SeriesGraphApi
+import com.nuvio.tv.data.remote.api.TmdbApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class ImdbEpisodeRatingsRepository @Inject constructor(
+class ImdbEpisodeRatingsRepository private constructor(
     private val imdbTapframeApi: ImdbTapframeApi,
-    private val seriesGraphApi: SeriesGraphApi
+    private val seriesGraphApi: SeriesGraphApi,
+    private val tmdbApi: TmdbApi?
 ) {
+    @Inject
+    constructor(
+        imdbTapframeApi: ImdbTapframeApi,
+        seriesGraphApi: SeriesGraphApi,
+        tmdbApi: TmdbApi
+    ) : this(imdbTapframeApi, seriesGraphApi, tmdbApi as TmdbApi?)
+
+    constructor(
+        imdbTapframeApi: ImdbTapframeApi,
+        seriesGraphApi: SeriesGraphApi
+    ) : this(imdbTapframeApi, seriesGraphApi, null)
+
     private data class CacheEntry(
         val episodes: List<ExternalEpisodeRating>,
         val expiresAtMs: Long
@@ -25,6 +44,8 @@ class ImdbEpisodeRatingsRepository @Inject constructor(
 
     private val tag = "ImdbEpisodeRatingsRepo"
     private val cacheTtlMs = 30L * 60L * 1000L
+    private val tmdbSeasonConcurrency = 4
+    private val maxTmdbFallbackSeasons = 25
     private val cache = ConcurrentHashMap<String, CacheEntry>()
     private val inFlight = mutableMapOf<String, kotlinx.coroutines.Deferred<List<ExternalEpisodeRating>>>()
     private val inFlightMutex = Mutex()
@@ -35,12 +56,19 @@ class ImdbEpisodeRatingsRepository @Inject constructor(
         tmdbId: Int?,
         addonEpisodes: List<AddonEpisodeAirDate>
     ): Map<Pair<Int, Int>, Double> {
-        return alignEpisodeRatings(addonEpisodes, getExternalEpisodes(imdbId, tmdbId))
+        val requestedSeasons = addonEpisodes
+            .mapNotNull { it.season }
+            .filter { it > 0 }
+            .distinct()
+            .sorted()
+            .take(maxTmdbFallbackSeasons)
+        return alignEpisodeRatings(addonEpisodes, getExternalEpisodes(imdbId, tmdbId, requestedSeasons))
     }
 
     private suspend fun getExternalEpisodes(
         imdbId: String?,
-        tmdbId: Int?
+        tmdbId: Int?,
+        requestedSeasons: List<Int>
     ): List<ExternalEpisodeRating> {
         val normalizedImdbId = imdbId
             ?.trim()
@@ -65,12 +93,15 @@ class ImdbEpisodeRatingsRepository @Inject constructor(
                 try {
                     fetchEpisodeRatings(
                         imdbId = normalizedImdbId,
-                        tmdbId = normalizedTmdbId
+                        tmdbId = normalizedTmdbId,
+                        requestedSeasons = requestedSeasons
                     ).also { result ->
-                        cache[cacheKey] = CacheEntry(
-                            episodes = result,
-                            expiresAtMs = System.currentTimeMillis() + cacheTtlMs
-                        )
+                        if (result.any { it.rating != null }) {
+                            cache[cacheKey] = CacheEntry(
+                                episodes = result,
+                                expiresAtMs = System.currentTimeMillis() + cacheTtlMs
+                            )
+                        }
                     }
                 } finally {
                     inFlightMutex.withLock {
@@ -87,17 +118,28 @@ class ImdbEpisodeRatingsRepository @Inject constructor(
 
     private suspend fun fetchEpisodeRatings(
         imdbId: String?,
-        tmdbId: Int?
+        tmdbId: Int?,
+        requestedSeasons: List<Int>
     ): List<ExternalEpisodeRating> {
-        if (!imdbId.isNullOrBlank()) {
+        if (!imdbId.isNullOrBlank() && BuildConfig.IMDB_TAPFRAME_API_BASE_URL.isNotBlank()) {
             val primary = fetchFromImdbTapframe(imdbId)
             if (primary.any { it.rating != null }) return primary
             Log.w(tag, "Primary episode ratings empty for imdbId=$imdbId, trying fallback.")
         }
 
-        if (tmdbId != null && tmdbId > 0) {
-            return fetchFromSeriesGraph(tmdbId)
+        if (tmdbId != null && tmdbId > 0 && BuildConfig.IMDB_RATINGS_API_BASE_URL.isNotBlank()) {
+            val seriesGraph = fetchFromSeriesGraph(tmdbId)
+            if (seriesGraph.any { it.rating != null }) return seriesGraph
         }
+
+        // Automatic fallback to TMDB episode vote_average when private IMDb rating servers are
+        // not configured or unavailable, so every show still displays crisp episode ratings.
+        val tmdbRatings = fetchFromTmdb(
+            imdbId = imdbId,
+            tmdbId = tmdbId,
+            requestedSeasons = requestedSeasons
+        )
+        if (tmdbRatings.any { it.rating != null }) return tmdbRatings
 
         return emptyList()
     }
@@ -127,6 +169,72 @@ class ImdbEpisodeRatingsRepository @Inject constructor(
         } catch (e: Exception) {
             Log.w(tag, "Error fetching fallback season ratings for tmdbId=$tmdbId", e)
             emptyList()
+        }
+    }
+
+    private suspend fun fetchFromTmdb(
+        imdbId: String?,
+        tmdbId: Int?,
+        requestedSeasons: List<Int>
+    ): List<ExternalEpisodeRating> {
+        val api = tmdbApi ?: return emptyList()
+        val apiKey = BuildConfig.TMDB_API_KEY.trim()
+        if (apiKey.isEmpty()) return emptyList()
+
+        val resolvedTmdbId = tmdbId?.takeIf { it > 0 } ?: run {
+            val imdb = imdbId?.takeIf { it.isNotBlank() } ?: return emptyList()
+            runCatching {
+                val findResponse = api.findByExternalId(imdb, apiKey)
+                if (findResponse.isSuccessful) {
+                    findResponse.body()?.tvResults?.firstOrNull()?.id
+                } else {
+                    null
+                }
+            }.getOrNull() ?: return emptyList()
+        }
+
+        val seasonsToFetch = if (requestedSeasons.isNotEmpty()) {
+            requestedSeasons
+        } else {
+            runCatching {
+                val details = api.getTvDetails(resolvedTmdbId, apiKey).body()
+                details?.seasons
+                    .orEmpty()
+                    .mapNotNull { it.seasonNumber }
+                    .filter { it > 0 }
+                    .distinct()
+                    .sorted()
+                    .take(maxTmdbFallbackSeasons)
+            }.getOrDefault(listOf(1))
+        }
+        if (seasonsToFetch.isEmpty()) return emptyList()
+
+        val semaphore = Semaphore(tmdbSeasonConcurrency)
+        return coroutineScope {
+            seasonsToFetch.map { seasonNum ->
+                async {
+                    semaphore.withPermit {
+                        runCatching {
+                            val response = api.getTvSeasonDetails(
+                                tvId = resolvedTmdbId,
+                                seasonNumber = seasonNum,
+                                apiKey = apiKey
+                            )
+                            if (!response.isSuccessful) return@withPermit emptyList()
+                            response.body()?.episodes.orEmpty().mapNotNull { ep ->
+                                val epNum = ep.episodeNumber ?: return@mapNotNull null
+                                val vote = ep.voteAverage?.takeIf { it > 0.0 }
+                                ExternalEpisodeRating(
+                                    season = seasonNum,
+                                    episode = epNum,
+                                    airDate = ep.airDate,
+                                    rating = vote
+                                )
+                            }
+                        }.getOrDefault(emptyList())
+                    }
+                }
+            }.awaitAll().flatten()
         }
     }
 

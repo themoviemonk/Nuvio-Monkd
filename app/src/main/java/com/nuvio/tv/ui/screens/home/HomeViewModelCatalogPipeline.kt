@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import com.nuvio.tv.domain.model.MetaPreview
+import com.nuvio.tv.domain.model.PERSONAL_RECOMMENDATIONS_ADDON_ID
 import com.nuvio.tv.domain.model.PLACEHOLDER_IMAGE_URL
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withPermit
@@ -734,7 +735,16 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
 
     heroItemOrder = baseHeroItems.map { it.id }
 
-    val (computedHomeRows, nextGridItems) = withContext(Dispatchers.Default) {
+    val (computedHomeRows, nextGridItems, allDisplayRows) = withContext(Dispatchers.Default) {
+        val rawPersonalRecs = personalRecommendationRows
+        val filteredPersonalRecs = if (hideUnreleased && rawPersonalRecs.isNotEmpty()) {
+            val today = LocalDate.now()
+            rawPersonalRecs.mapNotNull { row ->
+                row.filterReleasedItems(today).takeIf { it.items.isNotEmpty() }
+            }
+        } else {
+            rawPersonalRecs.filter { it.items.isNotEmpty() }
+        }
         val computedHomeRows = buildList {
             val displayRowsByKey = displayRows.associateBy { it.legacyKey() }
             // Build a lookup of placeholder descriptors by key for lazy catalogs
@@ -747,6 +757,9 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
             if (collection.pinToTop && key !in disabledHomeCatalogKeys && addedCollectionIds.add(collection.id)) {
                 add(HomeRow.CollectionRow(collection))
             }
+        }
+        filteredPersonalRecs.forEach { recRow ->
+            add(HomeRow.Catalog(recRow))
         }
         for (key in orderedKeys) {
             if (key in disabledHomeCatalogKeys) continue
@@ -843,7 +856,8 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
                             ))
                             // Show "See All" if there are more items than fit in the
                             // displayed rows, or the API indicates more pages exist.
-                            val showSeeAll = row.hasMore || row.items.size > maxDisplaySlots
+                            val showSeeAll = row.addonId != PERSONAL_RECOMMENDATIONS_ADDON_ID &&
+                                (row.hasMore || row.items.size > maxDisplaySlots)
                             val rawMax = if (showSeeAll) maxDisplaySlots - 1 else maxDisplaySlots
                             val displayItems = row.items.take(rawMax)
                             displayItems.forEach { item ->
@@ -890,16 +904,21 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
         currentGridItems
     }
 
-        computedHomeRows to nextGridItems
+        val combinedDisplayRows = if (filteredPersonalRecs.isEmpty()) {
+            displayRows
+        } else {
+            filteredPersonalRecs + displayRows
+        }
+        Triple(computedHomeRows, nextGridItems, combinedDisplayRows)
     }
 
     // Clear any stale error when content is now available (e.g., hero
     // catalogs loaded after the initial startup race set an error).
-    val hasContent = computedHomeRows.isNotEmpty() || baseHeroItems.isNotEmpty() || displayRows.isNotEmpty()
+    val hasContent = computedHomeRows.isNotEmpty() || baseHeroItems.isNotEmpty() || allDisplayRows.isNotEmpty()
 
     _uiState.update { state ->
         state.copy(
-            catalogRows = if (state.catalogRows == displayRows) state.catalogRows else displayRows,
+            catalogRows = if (state.catalogRows == allDisplayRows) state.catalogRows else allDisplayRows,
             heroItems = if (state.heroItems == baseHeroItems) state.heroItems else baseHeroItems,
             gridItems = if (state.gridItems == nextGridItems) state.gridItems else nextGridItems,
             homeRows = if (state.homeRows == computedHomeRows) state.homeRows else computedHomeRows,
@@ -950,7 +969,7 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
         heroItemOrder = emptyList()
     }
 
-    schedulePosterStatusReconcilePipeline(displayRows)
+    schedulePosterStatusReconcilePipeline(allDisplayRows)
 }
 
 private fun stableHeroSortKey(

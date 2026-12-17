@@ -2763,7 +2763,7 @@ private fun MetaDetailsContent(
                             upFocusRequester = when {
                                 showEpisodeSortBar -> episodeSortBarFocusRequester
                                 showSeasonTabs -> selectedSeasonFocusRequester
-                                else -> heroPlayFocusRequester
+                                else -> heroPlayFocusRequester ?: heroPlayButtonFocusRequester
                             },
                             downFocusRequester = episodesDownFocusRequester,
                             episodeFocusRequesters = seasonEpisodeFocusRequesters,

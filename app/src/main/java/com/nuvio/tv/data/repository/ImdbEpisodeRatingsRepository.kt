@@ -20,22 +20,30 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class ImdbEpisodeRatingsRepository private constructor(
-    private val imdbTapframeApi: ImdbTapframeApi,
-    private val seriesGraphApi: SeriesGraphApi,
+class ImdbEpisodeRatingsRepository {
+    private val imdbTapframeApi: ImdbTapframeApi
+    private val seriesGraphApi: SeriesGraphApi
     private val tmdbApi: TmdbApi?
-) {
+
     @Inject
     constructor(
         imdbTapframeApi: ImdbTapframeApi,
         seriesGraphApi: SeriesGraphApi,
         tmdbApi: TmdbApi
-    ) : this(imdbTapframeApi, seriesGraphApi, tmdbApi as TmdbApi?)
+    ) {
+        this.imdbTapframeApi = imdbTapframeApi
+        this.seriesGraphApi = seriesGraphApi
+        this.tmdbApi = tmdbApi
+    }
 
     constructor(
         imdbTapframeApi: ImdbTapframeApi,
         seriesGraphApi: SeriesGraphApi
-    ) : this(imdbTapframeApi, seriesGraphApi, null)
+    ) {
+        this.imdbTapframeApi = imdbTapframeApi
+        this.seriesGraphApi = seriesGraphApi
+        this.tmdbApi = null
+    }
 
     private data class CacheEntry(
         val episodes: List<ExternalEpisodeRating>,
